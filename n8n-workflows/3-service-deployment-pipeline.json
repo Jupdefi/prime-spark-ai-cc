@@ -1,0 +1,379 @@
+{
+  "name": "Service Deployment Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "deploy-service",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-deploy",
+      "name": "Webhook - Deploy Request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [250, 300],
+      "webhookId": "deploy-service"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validate deployment request\nconst request = $input.first().json;\n\nconst requiredFields = ['service_name', 'target_node', 'version'];\nconst missingFields = requiredFields.filter(f => !request[f]);\n\nif (missingFields.length > 0) {\n  return [{\n    json: {\n      valid: false,\n      error: `Missing required fields: ${missingFields.join(', ')}`,\n      request\n    }\n  }];\n}\n\n// Validate target node\nconst validNodes = ['primecore1', 'primecore2', 'primecore4', 'pi5', 'nas'];\nif (!validNodes.includes(request.target_node.toLowerCase())) {\n  return [{\n    json: {\n      valid: false,\n      error: `Invalid target node. Must be one of: ${validNodes.join(', ')}`,\n      request\n    }\n  }];\n}\n\nreturn [{\n  json: {\n    valid: true,\n    service_name: request.service_name,\n    target_node: request.target_node.toLowerCase(),\n    version: request.version,\n    docker_image: request.docker_image || `ghcr.io/primespark-ai/${request.service_name}:${request.version}`,\n    environment: request.environment || {},\n    ports: request.ports || [],\n    volumes: request.volumes || [],\n    requested_by: request.requested_by || 'api',\n    rollback_version: request.rollback_version || null,\n    deployment_id: `deploy-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`\n  }\n}];"
+      },
+      "id": "validate-request",
+      "name": "Validate Deployment Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "valid-check",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "is-valid",
+      "name": "Is Request Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseCode": 400,
+        "responseBody": "={{ JSON.stringify({\n  success: false,\n  error: $json.error\n}) }}",
+        "options": {}
+      },
+      "id": "validation-error",
+      "name": "Validation Error Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [850, 450]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": { "value": "public" },
+        "table": { "value": "deployments" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "deployment_id": "={{ $json.deployment_id }}",
+            "service_name": "={{ $json.service_name }}",
+            "target_node": "={{ $json.target_node }}",
+            "version": "={{ $json.version }}",
+            "docker_image": "={{ $json.docker_image }}",
+            "status": "pending",
+            "requested_by": "={{ $json.requested_by }}",
+            "config": "={{ JSON.stringify({ environment: $json.environment, ports: $json.ports, volumes: $json.volumes }) }}",
+            "created_at": "={{ $now.toISO() }}"
+          }
+        },
+        "options": { "returnTableName": true }
+      },
+      "id": "create-deployment-record",
+      "name": "Create Deployment Record",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [850, 200],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE deployments SET status = 'in_progress', started_at = NOW() WHERE deployment_id = '{{ $('Validate Deployment Request').item.json.deployment_id }}'",
+        "options": {}
+      },
+      "id": "update-status-in-progress",
+      "name": "Update Status - In Progress",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1050, 200],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "topic": "prime-spark/deployment/{{ $('Validate Deployment Request').item.json.target_node }}",
+        "message": "={{ JSON.stringify({\n  action: 'deploy',\n  deployment_id: $('Validate Deployment Request').item.json.deployment_id,\n  service_name: $('Validate Deployment Request').item.json.service_name,\n  docker_image: $('Validate Deployment Request').item.json.docker_image,\n  environment: $('Validate Deployment Request').item.json.environment,\n  ports: $('Validate Deployment Request').item.json.ports,\n  volumes: $('Validate Deployment Request').item.json.volumes,\n  timestamp: $now.toISO()\n}) }}",
+        "options": {}
+      },
+      "id": "trigger-deployment-mqtt",
+      "name": "Trigger Deployment via MQTT",
+      "type": "n8n-nodes-base.mqtt",
+      "typeVersion": 1,
+      "position": [1250, 200],
+      "credentials": {
+        "mqtt": {
+          "id": "primecore1-mqtt",
+          "name": "PrimeCore1 MQTT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": { "value": "public" },
+        "table": { "value": "infrastructure_events" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "event_type": "deployment.initiated",
+            "category": "deployment",
+            "severity": "info",
+            "node": "={{ $('Validate Deployment Request').item.json.target_node }}",
+            "details": "={{ JSON.stringify({\n  deployment_id: $('Validate Deployment Request').item.json.deployment_id,\n  service_name: $('Validate Deployment Request').item.json.service_name,\n  version: $('Validate Deployment Request').item.json.version,\n  requested_by: $('Validate Deployment Request').item.json.requested_by\n}) }}"
+          }
+        }
+      },
+      "id": "log-deployment-event",
+      "name": "Log Deployment Event",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1450, 200],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({\n  success: true,\n  deployment_id: $('Validate Deployment Request').item.json.deployment_id,\n  status: 'in_progress',\n  message: 'Deployment initiated successfully',\n  service: $('Validate Deployment Request').item.json.service_name,\n  target_node: $('Validate Deployment Request').item.json.target_node,\n  version: $('Validate Deployment Request').item.json.version\n}) }}",
+        "options": {}
+      },
+      "id": "success-response",
+      "name": "Deployment Initiated Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1650, 200]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "deployment-callback",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-callback",
+      "name": "Webhook - Deployment Callback",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [250, 600],
+      "webhookId": "deployment-callback"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE deployments SET status = '{{ $json.status }}', completed_at = NOW(), result = '{{ JSON.stringify($json.result || {}) }}' WHERE deployment_id = '{{ $json.deployment_id }}'",
+        "options": {}
+      },
+      "id": "update-deployment-result",
+      "name": "Update Deployment Result",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [500, 600],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "success-check",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "success",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "deployment-success",
+      "name": "Deployment Successful?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [700, 600]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": { "value": "public" },
+        "table": { "value": "infrastructure_events" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "event_type": "deployment.completed",
+            "category": "deployment",
+            "severity": "info",
+            "node": "={{ $('Webhook - Deployment Callback').item.json.target_node || 'unknown' }}",
+            "details": "={{ JSON.stringify($('Webhook - Deployment Callback').item.json) }}"
+          }
+        }
+      },
+      "id": "log-success",
+      "name": "Log Deployment Success",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [950, 500],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": { "value": "public" },
+        "table": { "value": "infrastructure_events" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "event_type": "deployment.failed",
+            "category": "deployment",
+            "severity": "error",
+            "node": "={{ $('Webhook - Deployment Callback').item.json.target_node || 'unknown' }}",
+            "details": "={{ JSON.stringify($('Webhook - Deployment Callback').item.json) }}"
+          }
+        }
+      },
+      "id": "log-failure",
+      "name": "Log Deployment Failure",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [950, 700],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": { "value": "public" },
+        "table": { "value": "notifications" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "title": "Deployment Failed",
+            "description": "={{ 'Deployment ' + $('Webhook - Deployment Callback').item.json.deployment_id + ' failed: ' + ($('Webhook - Deployment Callback').item.json.error || 'Unknown error') }}",
+            "type": "error",
+            "category": "deployment",
+            "data": "={{ JSON.stringify($('Webhook - Deployment Callback').item.json) }}",
+            "created_at": "={{ $now.toISO() }}"
+          }
+        }
+      },
+      "id": "create-failure-notification",
+      "name": "Create Failure Notification",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1150, 700],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook - Deploy Request": {
+      "main": [[{ "node": "Validate Deployment Request", "type": "main", "index": 0 }]]
+    },
+    "Validate Deployment Request": {
+      "main": [[{ "node": "Is Request Valid?", "type": "main", "index": 0 }]]
+    },
+    "Is Request Valid?": {
+      "main": [
+        [{ "node": "Create Deployment Record", "type": "main", "index": 0 }],
+        [{ "node": "Validation Error Response", "type": "main", "index": 0 }]
+      ]
+    },
+    "Create Deployment Record": {
+      "main": [[{ "node": "Update Status - In Progress", "type": "main", "index": 0 }]]
+    },
+    "Update Status - In Progress": {
+      "main": [[{ "node": "Trigger Deployment via MQTT", "type": "main", "index": 0 }]]
+    },
+    "Trigger Deployment via MQTT": {
+      "main": [[{ "node": "Log Deployment Event", "type": "main", "index": 0 }]]
+    },
+    "Log Deployment Event": {
+      "main": [[{ "node": "Deployment Initiated Response", "type": "main", "index": 0 }]]
+    },
+    "Webhook - Deployment Callback": {
+      "main": [[{ "node": "Update Deployment Result", "type": "main", "index": 0 }]]
+    },
+    "Update Deployment Result": {
+      "main": [[{ "node": "Deployment Successful?", "type": "main", "index": 0 }]]
+    },
+    "Deployment Successful?": {
+      "main": [
+        [{ "node": "Log Deployment Success", "type": "main", "index": 0 }],
+        [{ "node": "Log Deployment Failure", "type": "main", "index": 0 }]
+      ]
+    },
+    "Log Deployment Failure": {
+      "main": [[{ "node": "Create Failure Notification", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    { "name": "deployment", "id": "deployment-tag" },
+    { "name": "cicd", "id": "cicd-tag" },
+    { "name": "prime-spark", "id": "prime-spark-tag" }
+  ],
+  "triggerCount": 2,
+  "updatedAt": "2025-11-27T17:00:00.000Z",
+  "versionId": "1"
+}

@@ -1,0 +1,413 @@
+{
+  "name": "Agent Registration & Discovery",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "agent/register",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-register",
+      "name": "Webhook - Agent Registration",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [250, 200],
+      "webhookId": "agent-register"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validate agent registration\nconst request = $input.first().json;\n\nconst requiredFields = ['agent_id', 'agent_type', 'capabilities', 'node'];\nconst missingFields = requiredFields.filter(f => !request[f]);\n\nif (missingFields.length > 0) {\n  return [{\n    json: {\n      valid: false,\n      error: `Missing required fields: ${missingFields.join(', ')}`\n    }\n  }];\n}\n\n// Validate agent type\nconst validTypes = ['claude-code', 'task-executor', 'orchestrator', 'monitor', 'deployer', 'data-processor', 'voice-assistant'];\nif (!validTypes.includes(request.agent_type)) {\n  return [{\n    json: {\n      valid: false,\n      error: `Invalid agent type. Must be one of: ${validTypes.join(', ')}`\n    }\n  }];\n}\n\nreturn [{\n  json: {\n    valid: true,\n    agent_id: request.agent_id,\n    agent_type: request.agent_type,\n    name: request.name || request.agent_id,\n    description: request.description || '',\n    capabilities: Array.isArray(request.capabilities) ? request.capabilities : [request.capabilities],\n    node: request.node,\n    endpoint: request.endpoint || null,\n    metadata: request.metadata || {},\n    version: request.version || '1.0.0',\n    heartbeat_interval: request.heartbeat_interval || 30000\n  }\n}];"
+      },
+      "id": "validate-registration",
+      "name": "Validate Registration",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [450, 200]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "valid-check",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "is-valid",
+      "name": "Is Registration Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [650, 200]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseCode": 400,
+        "responseBody": "={{ JSON.stringify({\n  success: false,\n  error: $json.error\n}) }}",
+        "options": {}
+      },
+      "id": "validation-error",
+      "name": "Validation Error Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [850, 350]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO agents (agent_id, agent_type, name, description, capabilities, node, endpoint, metadata, version, status, last_heartbeat, registered_at) VALUES ('{{ $json.agent_id }}', '{{ $json.agent_type }}', '{{ $json.name }}', '{{ $json.description }}', '{{ JSON.stringify($json.capabilities) }}', '{{ $json.node }}', '{{ $json.endpoint }}', '{{ JSON.stringify($json.metadata) }}', '{{ $json.version }}', 'active', NOW(), NOW()) ON CONFLICT (agent_id) DO UPDATE SET status = 'active', last_heartbeat = NOW(), capabilities = '{{ JSON.stringify($json.capabilities) }}', endpoint = '{{ $json.endpoint }}', metadata = '{{ JSON.stringify($json.metadata) }}', version = '{{ $json.version }}' RETURNING *",
+        "options": {}
+      },
+      "id": "upsert-agent",
+      "name": "Register/Update Agent",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [850, 100],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "topic": "prime-spark/agent/registry",
+        "message": "={{ JSON.stringify({\n  event: 'agent.registered',\n  agent_id: $('Validate Registration').item.json.agent_id,\n  agent_type: $('Validate Registration').item.json.agent_type,\n  node: $('Validate Registration').item.json.node,\n  capabilities: $('Validate Registration').item.json.capabilities,\n  timestamp: $now.toISO()\n}) }}",
+        "options": {}
+      },
+      "id": "broadcast-registration",
+      "name": "Broadcast Registration",
+      "type": "n8n-nodes-base.mqtt",
+      "typeVersion": 1,
+      "position": [1050, 100],
+      "credentials": {
+        "mqtt": {
+          "id": "primecore1-mqtt",
+          "name": "PrimeCore1 MQTT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": { "value": "public" },
+        "table": { "value": "infrastructure_events" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "event_type": "agent.registered",
+            "category": "agent",
+            "severity": "info",
+            "node": "={{ $('Validate Registration').item.json.node }}",
+            "details": "={{ JSON.stringify({\n  agent_id: $('Validate Registration').item.json.agent_id,\n  agent_type: $('Validate Registration').item.json.agent_type,\n  capabilities: $('Validate Registration').item.json.capabilities\n}) }}"
+          }
+        }
+      },
+      "id": "log-registration",
+      "name": "Log Registration Event",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1250, 100],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({\n  success: true,\n  message: 'Agent registered successfully',\n  agent_id: $('Validate Registration').item.json.agent_id,\n  heartbeat_interval: $('Validate Registration').item.json.heartbeat_interval,\n  heartbeat_endpoint: '/webhook/agent/heartbeat'\n}) }}",
+        "options": {}
+      },
+      "id": "success-response",
+      "name": "Registration Success Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1450, 100]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "agent/heartbeat",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-heartbeat",
+      "name": "Webhook - Agent Heartbeat",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [250, 500],
+      "webhookId": "agent-heartbeat"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE agents SET last_heartbeat = NOW(), status = 'active', metadata = metadata || '{{ JSON.stringify({ last_metrics: $json.metrics || {} }) }}'::jsonb WHERE agent_id = '{{ $json.agent_id }}' RETURNING agent_id, status",
+        "options": {}
+      },
+      "id": "update-heartbeat",
+      "name": "Update Agent Heartbeat",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [500, 500],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Return heartbeat acknowledgement\nconst result = $input.first().json;\nreturn [{\n  json: {\n    success: result.agent_id ? true : false,\n    acknowledged: $now.toISO(),\n    next_heartbeat: new Date(Date.now() + 30000).toISOString()\n  }\n}];"
+      },
+      "id": "heartbeat-ack",
+      "name": "Heartbeat Acknowledgement",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 500]
+    },
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "agents/discover",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-discover",
+      "name": "Webhook - Discover Agents",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [250, 750],
+      "webhookId": "agent-discover"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT agent_id, agent_type, name, description, capabilities, node, endpoint, status, version, last_heartbeat FROM agents WHERE status = 'active' AND last_heartbeat > NOW() - INTERVAL '2 minutes' ORDER BY agent_type, name",
+        "options": {}
+      },
+      "id": "get-active-agents",
+      "name": "Get Active Agents",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [500, 750],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Format discovery response\nconst agents = $input.all().map(item => item.json);\n\nconst byType = {};\nconst byNode = {};\nconst byCapability = {};\n\nfor (const agent of agents) {\n  // Group by type\n  if (!byType[agent.agent_type]) byType[agent.agent_type] = [];\n  byType[agent.agent_type].push(agent);\n  \n  // Group by node\n  if (!byNode[agent.node]) byNode[agent.node] = [];\n  byNode[agent.node].push(agent);\n  \n  // Group by capability\n  const caps = typeof agent.capabilities === 'string' ? JSON.parse(agent.capabilities) : agent.capabilities;\n  for (const cap of caps || []) {\n    if (!byCapability[cap]) byCapability[cap] = [];\n    byCapability[cap].push(agent);\n  }\n}\n\nreturn [{\n  json: {\n    total_agents: agents.length,\n    agents,\n    by_type: byType,\n    by_node: byNode,\n    by_capability: byCapability,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "format-discovery",
+      "name": "Format Discovery Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 750]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "discovery-response",
+      "name": "Discovery Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [900, 750]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "minutes", "minutesInterval": 1 }]
+        }
+      },
+      "id": "stale-agent-check",
+      "name": "Check Stale Agents (Every 1 Min)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [250, 1000]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE agents SET status = 'inactive' WHERE status = 'active' AND last_heartbeat < NOW() - INTERVAL '2 minutes' RETURNING agent_id, node, agent_type",
+        "options": {}
+      },
+      "id": "mark-stale-agents",
+      "name": "Mark Stale Agents Inactive",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [500, 1000],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "has-stale",
+              "leftValue": "={{ $json.agent_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "has-stale-agents",
+      "name": "Any Stale Agents?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [700, 1000]
+    },
+    {
+      "parameters": {
+        "topic": "prime-spark/agent/registry",
+        "message": "={{ JSON.stringify({\n  event: 'agent.inactive',\n  agent_id: $json.agent_id,\n  agent_type: $json.agent_type,\n  node: $json.node,\n  reason: 'heartbeat_timeout',\n  timestamp: $now.toISO()\n}) }}",
+        "options": {}
+      },
+      "id": "broadcast-inactive",
+      "name": "Broadcast Agent Inactive",
+      "type": "n8n-nodes-base.mqtt",
+      "typeVersion": 1,
+      "position": [950, 900],
+      "credentials": {
+        "mqtt": {
+          "id": "primecore1-mqtt",
+          "name": "PrimeCore1 MQTT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": { "value": "public" },
+        "table": { "value": "infrastructure_events" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "event_type": "agent.inactive",
+            "category": "agent",
+            "severity": "warning",
+            "node": "={{ $json.node }}",
+            "details": "={{ JSON.stringify({\n  agent_id: $json.agent_id,\n  agent_type: $json.agent_type,\n  reason: 'heartbeat_timeout'\n}) }}"
+          }
+        }
+      },
+      "id": "log-inactive",
+      "name": "Log Agent Inactive",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1150, 900],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook - Agent Registration": {
+      "main": [[{ "node": "Validate Registration", "type": "main", "index": 0 }]]
+    },
+    "Validate Registration": {
+      "main": [[{ "node": "Is Registration Valid?", "type": "main", "index": 0 }]]
+    },
+    "Is Registration Valid?": {
+      "main": [
+        [{ "node": "Register/Update Agent", "type": "main", "index": 0 }],
+        [{ "node": "Validation Error Response", "type": "main", "index": 0 }]
+      ]
+    },
+    "Register/Update Agent": {
+      "main": [[{ "node": "Broadcast Registration", "type": "main", "index": 0 }]]
+    },
+    "Broadcast Registration": {
+      "main": [[{ "node": "Log Registration Event", "type": "main", "index": 0 }]]
+    },
+    "Log Registration Event": {
+      "main": [[{ "node": "Registration Success Response", "type": "main", "index": 0 }]]
+    },
+    "Webhook - Agent Heartbeat": {
+      "main": [[{ "node": "Update Agent Heartbeat", "type": "main", "index": 0 }]]
+    },
+    "Update Agent Heartbeat": {
+      "main": [[{ "node": "Heartbeat Acknowledgement", "type": "main", "index": 0 }]]
+    },
+    "Webhook - Discover Agents": {
+      "main": [[{ "node": "Get Active Agents", "type": "main", "index": 0 }]]
+    },
+    "Get Active Agents": {
+      "main": [[{ "node": "Format Discovery Response", "type": "main", "index": 0 }]]
+    },
+    "Format Discovery Response": {
+      "main": [[{ "node": "Discovery Response", "type": "main", "index": 0 }]]
+    },
+    "Check Stale Agents (Every 1 Min)": {
+      "main": [[{ "node": "Mark Stale Agents Inactive", "type": "main", "index": 0 }]]
+    },
+    "Mark Stale Agents Inactive": {
+      "main": [[{ "node": "Any Stale Agents?", "type": "main", "index": 0 }]]
+    },
+    "Any Stale Agents?": {
+      "main": [
+        [{ "node": "Broadcast Agent Inactive", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "Broadcast Agent Inactive": {
+      "main": [[{ "node": "Log Agent Inactive", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    { "name": "agent", "id": "agent-tag" },
+    { "name": "discovery", "id": "discovery-tag" },
+    { "name": "prime-spark", "id": "prime-spark-tag" }
+  ],
+  "triggerCount": 4,
+  "updatedAt": "2025-11-27T17:00:00.000Z",
+  "versionId": "1"
+}

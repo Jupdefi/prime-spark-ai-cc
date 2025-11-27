@@ -1,0 +1,554 @@
+{
+  "name": "Alert Escalation Chain",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "alert/trigger",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-alert",
+      "name": "Webhook - Alert Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [250, 300],
+      "webhookId": "alert-trigger"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse and classify alert\nconst alert = $input.first().json;\n\n// Determine severity level and escalation path\nconst severityLevels = {\n  critical: { level: 4, escalation_time: 5, channels: ['mqtt', 'slack', 'email', 'sms'] },\n  high: { level: 3, escalation_time: 15, channels: ['mqtt', 'slack', 'email'] },\n  medium: { level: 2, escalation_time: 60, channels: ['mqtt', 'slack'] },\n  low: { level: 1, escalation_time: 240, channels: ['mqtt'] },\n  info: { level: 0, escalation_time: null, channels: ['mqtt'] }\n};\n\nconst severity = alert.severity || 'medium';\nconst config = severityLevels[severity] || severityLevels.medium;\n\n// Generate unique alert ID\nconst alertId = `alert-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;\n\nreturn [{\n  json: {\n    alert_id: alertId,\n    title: alert.title || 'Untitled Alert',\n    description: alert.description || alert.message || '',\n    severity: severity,\n    severity_level: config.level,\n    category: alert.category || 'system',\n    source: alert.source || 'unknown',\n    node: alert.node || 'unknown',\n    details: alert.details || {},\n    escalation_time_minutes: config.escalation_time,\n    notification_channels: config.channels,\n    escalation_level: 0,\n    status: 'active',\n    created_at: new Date().toISOString(),\n    acknowledged: false,\n    acknowledged_by: null,\n    resolved: false,\n    resolved_at: null\n  }\n}];"
+      },
+      "id": "classify-alert",
+      "name": "Classify Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": { "value": "public" },
+        "table": { "value": "alerts" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "alert_id": "={{ $json.alert_id }}",
+            "title": "={{ $json.title }}",
+            "description": "={{ $json.description }}",
+            "severity": "={{ $json.severity }}",
+            "severity_level": "={{ $json.severity_level }}",
+            "category": "={{ $json.category }}",
+            "source": "={{ $json.source }}",
+            "node": "={{ $json.node }}",
+            "details": "={{ JSON.stringify($json.details) }}",
+            "escalation_level": 0,
+            "status": "active",
+            "created_at": "={{ $now.toISO() }}"
+          }
+        },
+        "options": { "returnTableName": true }
+      },
+      "id": "create-alert",
+      "name": "Create Alert Record",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [650, 300],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "topic": "prime-spark/alerts/{{ $('Classify Alert').item.json.severity }}",
+        "message": "={{ JSON.stringify({\n  alert_id: $('Classify Alert').item.json.alert_id,\n  title: $('Classify Alert').item.json.title,\n  description: $('Classify Alert').item.json.description,\n  severity: $('Classify Alert').item.json.severity,\n  category: $('Classify Alert').item.json.category,\n  node: $('Classify Alert').item.json.node,\n  source: $('Classify Alert').item.json.source,\n  timestamp: $now.toISO()\n}) }}",
+        "options": {}
+      },
+      "id": "notify-mqtt",
+      "name": "Notify via MQTT",
+      "type": "n8n-nodes-base.mqtt",
+      "typeVersion": 1,
+      "position": [850, 300],
+      "credentials": {
+        "mqtt": {
+          "id": "primecore1-mqtt",
+          "name": "PrimeCore1 MQTT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "severity-check",
+              "leftValue": "={{ $('Classify Alert').item.json.severity_level }}",
+              "rightValue": 2,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "needs-slack",
+      "name": "Needs Slack Notification?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1050, 300]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "prime-spark-alerts",
+          "mode": "name"
+        },
+        "text": "={{ ':' + ($('Classify Alert').item.json.severity === 'critical' ? 'rotating_light' : ($('Classify Alert').item.json.severity === 'high' ? 'warning' : 'information_source')) + ': *' + $('Classify Alert').item.json.severity.toUpperCase() + ' Alert*\\n\\n*' + $('Classify Alert').item.json.title + '*\\n' + $('Classify Alert').item.json.description + '\\n\\n*Node:* ' + $('Classify Alert').item.json.node + '\\n*Category:* ' + $('Classify Alert').item.json.category + '\\n*Source:* ' + $('Classify Alert').item.json.source + '\\n*Alert ID:* `' + $('Classify Alert').item.json.alert_id + '`' }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "send-slack",
+      "name": "Send Slack Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [1250, 200],
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "slack-oauth",
+          "name": "Prime Spark Slack"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "critical-check",
+              "leftValue": "={{ $('Classify Alert').item.json.severity_level }}",
+              "rightValue": 3,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "needs-email",
+      "name": "Needs Email Notification?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1450, 200]
+    },
+    {
+      "parameters": {
+        "sendTo": "ops@primespark.ai",
+        "subject": "={{ '[' + $('Classify Alert').item.json.severity.toUpperCase() + '] ' + $('Classify Alert').item.json.title }}",
+        "message": "={{ 'Alert Details:\\n\\nTitle: ' + $('Classify Alert').item.json.title + '\\nDescription: ' + $('Classify Alert').item.json.description + '\\nSeverity: ' + $('Classify Alert').item.json.severity + '\\nNode: ' + $('Classify Alert').item.json.node + '\\nCategory: ' + $('Classify Alert').item.json.category + '\\nSource: ' + $('Classify Alert').item.json.source + '\\nAlert ID: ' + $('Classify Alert').item.json.alert_id + '\\nTime: ' + $now.toISO() }}",
+        "options": {}
+      },
+      "id": "send-email",
+      "name": "Send Email Alert",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [1650, 100],
+      "credentials": {
+        "smtp": {
+          "id": "smtp-connection",
+          "name": "Prime Spark SMTP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": { "value": "public" },
+        "table": { "value": "infrastructure_events" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "event_type": "alert.created",
+            "category": "alert",
+            "severity": "={{ $('Classify Alert').item.json.severity }}",
+            "node": "={{ $('Classify Alert').item.json.node }}",
+            "details": "={{ JSON.stringify({\n  alert_id: $('Classify Alert').item.json.alert_id,\n  title: $('Classify Alert').item.json.title,\n  notification_channels: $('Classify Alert').item.json.notification_channels\n}) }}"
+          }
+        }
+      },
+      "id": "log-alert-event",
+      "name": "Log Alert Event",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1050, 450],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({\n  success: true,\n  alert_id: $('Classify Alert').item.json.alert_id,\n  severity: $('Classify Alert').item.json.severity,\n  escalation_time_minutes: $('Classify Alert').item.json.escalation_time_minutes,\n  notification_channels: $('Classify Alert').item.json.notification_channels,\n  message: 'Alert created and notifications sent'\n}) }}",
+        "options": {}
+      },
+      "id": "success-response",
+      "name": "Alert Created Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1250, 450]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "alert/acknowledge",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-acknowledge",
+      "name": "Webhook - Acknowledge Alert",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [250, 650],
+      "webhookId": "alert-acknowledge"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE alerts SET acknowledged = true, acknowledged_by = '{{ $json.acknowledged_by || 'unknown' }}', acknowledged_at = NOW() WHERE alert_id = '{{ $json.alert_id }}' AND acknowledged = false RETURNING *",
+        "options": {}
+      },
+      "id": "acknowledge-alert",
+      "name": "Acknowledge Alert",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [500, 650],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "topic": "prime-spark/alerts/acknowledged",
+        "message": "={{ JSON.stringify({\n  alert_id: $('Webhook - Acknowledge Alert').item.json.alert_id,\n  acknowledged_by: $('Webhook - Acknowledge Alert').item.json.acknowledged_by,\n  timestamp: $now.toISO()\n}) }}",
+        "options": {}
+      },
+      "id": "notify-acknowledged",
+      "name": "Notify Alert Acknowledged",
+      "type": "n8n-nodes-base.mqtt",
+      "typeVersion": 1,
+      "position": [750, 650],
+      "credentials": {
+        "mqtt": {
+          "id": "primecore1-mqtt",
+          "name": "PrimeCore1 MQTT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{\n  json: {\n    success: true,\n    message: 'Alert acknowledged',\n    alert_id: $('Webhook - Acknowledge Alert').item.json.alert_id\n  }\n}];"
+      },
+      "id": "ack-response",
+      "name": "Acknowledge Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [950, 650]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "alert/resolve",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-resolve",
+      "name": "Webhook - Resolve Alert",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [250, 850],
+      "webhookId": "alert-resolve"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE alerts SET resolved = true, resolved_at = NOW(), resolution_notes = '{{ $json.resolution_notes || '' }}', resolved_by = '{{ $json.resolved_by || 'unknown' }}', status = 'resolved' WHERE alert_id = '{{ $json.alert_id }}' AND resolved = false RETURNING *",
+        "options": {}
+      },
+      "id": "resolve-alert",
+      "name": "Resolve Alert",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [500, 850],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "topic": "prime-spark/alerts/resolved",
+        "message": "={{ JSON.stringify({\n  alert_id: $('Webhook - Resolve Alert').item.json.alert_id,\n  resolved_by: $('Webhook - Resolve Alert').item.json.resolved_by,\n  resolution_notes: $('Webhook - Resolve Alert').item.json.resolution_notes,\n  timestamp: $now.toISO()\n}) }}",
+        "options": {}
+      },
+      "id": "notify-resolved",
+      "name": "Notify Alert Resolved",
+      "type": "n8n-nodes-base.mqtt",
+      "typeVersion": 1,
+      "position": [750, 850],
+      "credentials": {
+        "mqtt": {
+          "id": "primecore1-mqtt",
+          "name": "PrimeCore1 MQTT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{\n  json: {\n    success: true,\n    message: 'Alert resolved',\n    alert_id: $('Webhook - Resolve Alert').item.json.alert_id\n  }\n}];"
+      },
+      "id": "resolve-response",
+      "name": "Resolve Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [950, 850]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "minutes", "minutesInterval": 5 }]
+        }
+      },
+      "id": "escalation-check",
+      "name": "Check Escalations (Every 5 Min)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [250, 1100]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM alerts WHERE status = 'active' AND acknowledged = false AND severity_level >= 2 AND created_at < NOW() - INTERVAL '15 minutes' AND escalation_level < 3",
+        "options": {}
+      },
+      "id": "get-unacked-alerts",
+      "name": "Get Unacknowledged Alerts",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [500, 1100],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "has-alerts",
+              "leftValue": "={{ $json.alert_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "has-unacked",
+      "name": "Has Unacknowledged Alerts?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [700, 1100]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE alerts SET escalation_level = escalation_level + 1 WHERE alert_id = '{{ $json.alert_id }}' RETURNING *",
+        "options": {}
+      },
+      "id": "escalate-alert",
+      "name": "Escalate Alert",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [950, 1000],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "topic": "prime-spark/alerts/escalation",
+        "message": "={{ JSON.stringify({\n  alert_id: $json.alert_id,\n  title: $json.title,\n  severity: $json.severity,\n  escalation_level: $json.escalation_level,\n  message: 'Alert escalated - no acknowledgement received',\n  timestamp: $now.toISO()\n}) }}",
+        "options": {}
+      },
+      "id": "notify-escalation",
+      "name": "Notify Escalation",
+      "type": "n8n-nodes-base.mqtt",
+      "typeVersion": 1,
+      "position": [1150, 1000],
+      "credentials": {
+        "mqtt": {
+          "id": "primecore1-mqtt",
+          "name": "PrimeCore1 MQTT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": { "value": "public" },
+        "table": { "value": "infrastructure_events" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "event_type": "alert.escalated",
+            "category": "alert",
+            "severity": "={{ $json.severity }}",
+            "node": "={{ $json.node }}",
+            "details": "={{ JSON.stringify({\n  alert_id: $json.alert_id,\n  title: $json.title,\n  escalation_level: $json.escalation_level\n}) }}"
+          }
+        }
+      },
+      "id": "log-escalation",
+      "name": "Log Escalation Event",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1350, 1000],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook - Alert Trigger": {
+      "main": [[{ "node": "Classify Alert", "type": "main", "index": 0 }]]
+    },
+    "Classify Alert": {
+      "main": [[{ "node": "Create Alert Record", "type": "main", "index": 0 }]]
+    },
+    "Create Alert Record": {
+      "main": [[{ "node": "Notify via MQTT", "type": "main", "index": 0 }]]
+    },
+    "Notify via MQTT": {
+      "main": [
+        [
+          { "node": "Needs Slack Notification?", "type": "main", "index": 0 },
+          { "node": "Log Alert Event", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Needs Slack Notification?": {
+      "main": [
+        [{ "node": "Send Slack Alert", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "Send Slack Alert": {
+      "main": [[{ "node": "Needs Email Notification?", "type": "main", "index": 0 }]]
+    },
+    "Needs Email Notification?": {
+      "main": [
+        [{ "node": "Send Email Alert", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "Log Alert Event": {
+      "main": [[{ "node": "Alert Created Response", "type": "main", "index": 0 }]]
+    },
+    "Webhook - Acknowledge Alert": {
+      "main": [[{ "node": "Acknowledge Alert", "type": "main", "index": 0 }]]
+    },
+    "Acknowledge Alert": {
+      "main": [[{ "node": "Notify Alert Acknowledged", "type": "main", "index": 0 }]]
+    },
+    "Notify Alert Acknowledged": {
+      "main": [[{ "node": "Acknowledge Response", "type": "main", "index": 0 }]]
+    },
+    "Webhook - Resolve Alert": {
+      "main": [[{ "node": "Resolve Alert", "type": "main", "index": 0 }]]
+    },
+    "Resolve Alert": {
+      "main": [[{ "node": "Notify Alert Resolved", "type": "main", "index": 0 }]]
+    },
+    "Notify Alert Resolved": {
+      "main": [[{ "node": "Resolve Response", "type": "main", "index": 0 }]]
+    },
+    "Check Escalations (Every 5 Min)": {
+      "main": [[{ "node": "Get Unacknowledged Alerts", "type": "main", "index": 0 }]]
+    },
+    "Get Unacknowledged Alerts": {
+      "main": [[{ "node": "Has Unacknowledged Alerts?", "type": "main", "index": 0 }]]
+    },
+    "Has Unacknowledged Alerts?": {
+      "main": [
+        [{ "node": "Escalate Alert", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "Escalate Alert": {
+      "main": [[{ "node": "Notify Escalation", "type": "main", "index": 0 }]]
+    },
+    "Notify Escalation": {
+      "main": [[{ "node": "Log Escalation Event", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    { "name": "alerting", "id": "alerting-tag" },
+    { "name": "escalation", "id": "escalation-tag" },
+    { "name": "prime-spark", "id": "prime-spark-tag" }
+  ],
+  "triggerCount": 5,
+  "updatedAt": "2025-11-27T17:00:00.000Z",
+  "versionId": "1"
+}

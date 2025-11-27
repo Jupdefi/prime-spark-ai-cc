@@ -1,0 +1,244 @@
+{
+  "name": "Infrastructure Health Monitoring",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "minutes", "minutesInterval": 5 }]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Every 5 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combinationMode": "mergeByPosition",
+        "options": {}
+      },
+      "id": "merge-results",
+      "name": "Merge Health Checks",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [1450, 300]
+    },
+    {
+      "parameters": {
+        "url": "http://100.119.209.90:9090/-/healthy",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "id": "check-prometheus",
+      "name": "Check Prometheus (PrimeCore1)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [650, 100]
+    },
+    {
+      "parameters": {
+        "url": "http://100.89.173.82:8080/status.php",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "id": "check-nextcloud",
+      "name": "Check Nextcloud (PrimeCore2)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [650, 200]
+    },
+    {
+      "parameters": {
+        "url": "http://100.109.171.59:11434/api/tags",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "id": "check-ollama-pi5",
+      "name": "Check Ollama (Pi5)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "url": "http://100.109.95.14:11434/api/tags",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "id": "check-ollama-pc4",
+      "name": "Check Ollama (PrimeCore4)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [650, 400]
+    },
+    {
+      "parameters": {
+        "url": "http://100.89.173.82:8000/rest/v1/",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "id": "check-supabase",
+      "name": "Check Supabase (PrimeCore2)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [650, 500]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Analyze health check results\nconst items = $input.all();\nconst healthStatus = [];\nconst unhealthyServices = [];\n\nfor (const item of items) {\n  const service = item.json;\n  const isHealthy = service.statusCode >= 200 && service.statusCode < 400;\n  \n  const status = {\n    service: service.url ? service.url.split('//')[1].split(':')[0] : 'unknown',\n    healthy: isHealthy,\n    status_code: service.statusCode,\n    response_time: service.responseTime || 0,\n    checked_at: new Date().toISOString()\n  };\n  \n  healthStatus.push(status);\n  \n  if (!isHealthy) {\n    unhealthyServices.push(status);\n  }\n}\n\nreturn [{\n  json: {\n    total_services: healthStatus.length,\n    healthy_count: healthStatus.filter(s => s.healthy).length,\n    unhealthy_count: unhealthyServices.length,\n    services: healthStatus,\n    unhealthy_services: unhealthyServices,\n    overall_health: unhealthyServices.length === 0 ? 'healthy' : 'degraded',\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "analyze-health",
+      "name": "Analyze Health Status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1650, 300]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": { "value": "public" },
+        "table": { "value": "infrastructure_events" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "event_type": "infrastructure.health_check",
+            "category": "system",
+            "severity": "={{ $json.unhealthy_count > 0 ? 'warning' : 'info' }}",
+            "node": "monitoring",
+            "details": "={{ JSON.stringify($json) }}"
+          }
+        }
+      },
+      "id": "log-health-event",
+      "name": "Log Health Event",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1850, 300],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "unhealthy-check",
+              "leftValue": "={{ $json.unhealthy_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "check-unhealthy",
+      "name": "Any Unhealthy Services?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2050, 300]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": { "value": "public" },
+        "table": { "value": "notifications" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "title": "Infrastructure Alert",
+            "description": "={{ $json.unhealthy_count }} service(s) are unhealthy",
+            "type": "error",
+            "category": "system",
+            "data": "={{ JSON.stringify($json.unhealthy_services) }}",
+            "created_at": "={{ $now.toISO() }}"
+          }
+        }
+      },
+      "id": "create-alert",
+      "name": "Create Alert Notification",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [2250, 200],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every 5 Minutes": {
+      "main": [
+        [
+          { "node": "Check Prometheus (PrimeCore1)", "type": "main", "index": 0 },
+          { "node": "Check Nextcloud (PrimeCore2)", "type": "main", "index": 0 },
+          { "node": "Check Ollama (Pi5)", "type": "main", "index": 0 },
+          { "node": "Check Ollama (PrimeCore4)", "type": "main", "index": 0 },
+          { "node": "Check Supabase (PrimeCore2)", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Check Prometheus (PrimeCore1)": {
+      "main": [[{ "node": "Merge Health Checks", "type": "main", "index": 0 }]]
+    },
+    "Check Nextcloud (PrimeCore2)": {
+      "main": [[{ "node": "Merge Health Checks", "type": "main", "index": 0 }]]
+    },
+    "Check Ollama (Pi5)": {
+      "main": [[{ "node": "Merge Health Checks", "type": "main", "index": 0 }]]
+    },
+    "Check Ollama (PrimeCore4)": {
+      "main": [[{ "node": "Merge Health Checks", "type": "main", "index": 0 }]]
+    },
+    "Check Supabase (PrimeCore2)": {
+      "main": [[{ "node": "Merge Health Checks", "type": "main", "index": 0 }]]
+    },
+    "Merge Health Checks": {
+      "main": [[{ "node": "Analyze Health Status", "type": "main", "index": 0 }]]
+    },
+    "Analyze Health Status": {
+      "main": [[{ "node": "Log Health Event", "type": "main", "index": 0 }]]
+    },
+    "Log Health Event": {
+      "main": [[{ "node": "Any Unhealthy Services?", "type": "main", "index": 0 }]]
+    },
+    "Any Unhealthy Services?": {
+      "main": [
+        [{ "node": "Create Alert Notification", "type": "main", "index": 0 }],
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    { "name": "monitoring", "id": "monitoring-tag" },
+    { "name": "health-check", "id": "health-tag" },
+    { "name": "prime-spark", "id": "prime-spark-tag" }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2025-11-25T20:00:00.000Z",
+  "versionId": "1"
+}
