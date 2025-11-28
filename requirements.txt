@@ -22,9 +22,8 @@ supabase==2.3.0
 boto3==1.34.10  # For MinIO S3-compatible storage
 
 # Streaming & Message Queue
-kafka-python==2.0.2
-confluent-kafka==2.3.0  # High-performance Kafka client
-aiokafka==0.10.0  # Async Kafka client
+# Removed Kafka - using Redis Streams instead (lighter weight for Pi5)
+# redis package already included in Memory & Caching section
 
 # Data Pipeline
 apache-airflow==2.7.3

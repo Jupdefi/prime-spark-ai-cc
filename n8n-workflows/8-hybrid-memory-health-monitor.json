@@ -1,0 +1,229 @@
+{
+  "name": "Hybrid Memory - Health Monitor",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Every 5 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://100.109.171.59:3000/memory/health_check_detailed",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "health-check",
+      "name": "Call Detailed Health Check",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [450, 300],
+      "retryOnFail": true,
+      "maxRetries": 2
+    },
+    {
+      "parameters": {
+        "jsCode": "// Analyze health check results\nconst health = $input.first().json;\n\nconst backends = health.backends || {};\nconst issues = [];\nlet overallStatus = 'healthy';\n\n// Check each backend\nconst backendNames = ['qdrant', 'supabase', 'redis', 'ollama', 'whisper', 'agensgraph'];\n\nfor (const name of backendNames) {\n  const backend = backends[name];\n  if (!backend) {\n    issues.push({\n      backend: name,\n      issue: 'Backend not found in health check',\n      severity: 'critical'\n    });\n    overallStatus = 'critical';\n    continue;\n  }\n  \n  if (!backend.healthy) {\n    issues.push({\n      backend: name,\n      host: backend.host,\n      issue: backend.error || 'Unhealthy',\n      severity: name === 'qdrant' || name === 'redis' || name === 'ollama' ? 'critical' : 'high'\n    });\n    overallStatus = overallStatus === 'healthy' ? 'degraded' : overallStatus;\n    if (name === 'qdrant' || name === 'redis' || name === 'ollama') {\n      overallStatus = 'critical';\n    }\n  } else if (backend.latencyMs > 5000) {\n    issues.push({\n      backend: name,\n      host: backend.host,\n      issue: `High latency: ${backend.latencyMs}ms`,\n      severity: 'medium'\n    });\n    if (overallStatus === 'healthy') overallStatus = 'degraded';\n  }\n}\n\n// Build summary\nconst healthySummary = backendNames\n  .filter(name => backends[name]?.healthy)\n  .map(name => `${name} (${backends[name].latencyMs}ms)`)\n  .join(', ');\n\nconst unhealthySummary = backendNames\n  .filter(name => !backends[name]?.healthy)\n  .join(', ');\n\nreturn {\n  json: {\n    overallStatus,\n    overallHealthy: health.overall,\n    totalLatencyMs: health.totalLatencyMs,\n    healthyBackends: healthySummary,\n    unhealthyBackends: unhealthySummary || 'none',\n    issues,\n    issueCount: issues.length,\n    backends: backends,\n    timestamp: new Date().toISOString()\n  }\n};"
+      },
+      "id": "analyze-health",
+      "name": "Analyze Health Status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "has-issues",
+              "leftValue": "={{ $json.issueCount }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-issues",
+      "name": "Has Issues?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [850, 300]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": { "value": "public" },
+        "table": { "value": "infrastructure_events" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "event_type": "memory.health_check",
+            "category": "monitoring",
+            "severity": "={{ $json.overallStatus === 'critical' ? 'critical' : $json.overallStatus === 'degraded' ? 'warning' : 'info' }}",
+            "node": "hybrid-memory",
+            "details": "={{ JSON.stringify({\n  overall_status: $json.overallStatus,\n  total_latency_ms: $json.totalLatencyMs,\n  healthy_backends: $json.healthyBackends,\n  unhealthy_backends: $json.unhealthyBackends,\n  issue_count: $json.issueCount\n}) }}"
+          }
+        }
+      },
+      "id": "log-health",
+      "name": "Log Health Check",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1050, 200],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://100.119.209.90:5678/webhook/alert/trigger",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  title: 'Hybrid Memory Backend Issues',\n  description: `Memory system health issues detected:\\n${$json.issues.map(i => `- ${i.backend}: ${i.issue}`).join('\\n')}`,\n  severity: $json.overallStatus === 'critical' ? 'critical' : 'high',\n  category: 'memory',\n  source: 'hybrid-memory-monitor',\n  node: 'hybrid-memory',\n  metadata: {\n    issues: $json.issues,\n    backends: Object.keys($json.backends).filter(k => !$json.backends[k].healthy)\n  }\n}) }}",
+        "options": {}
+      },
+      "id": "trigger-alert",
+      "name": "Trigger Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1050, 400]
+    },
+    {
+      "parameters": {
+        "topic": "prime-spark/memory/health",
+        "message": "={{ JSON.stringify({\n  status: $json.overallStatus,\n  healthy: $json.overallHealthy,\n  latency_ms: $json.totalLatencyMs,\n  backends: {\n    qdrant: $json.backends?.qdrant?.healthy,\n    supabase: $json.backends?.supabase?.healthy,\n    redis: $json.backends?.redis?.healthy,\n    ollama: $json.backends?.ollama?.healthy,\n    whisper: $json.backends?.whisper?.healthy,\n    agensgraph: $json.backends?.agensgraph?.healthy\n  },\n  timestamp: $json.timestamp\n}) }}",
+        "options": {}
+      },
+      "id": "notify-mqtt",
+      "name": "Publish Health Status",
+      "type": "n8n-nodes-base.mqtt",
+      "typeVersion": 1,
+      "position": [1250, 300],
+      "credentials": {
+        "mqtt": {
+          "id": "primecore1-mqtt",
+          "name": "PrimeCore1 MQTT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": { "value": "public" },
+        "table": { "value": "infrastructure_events" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "event_type": "memory.health_check",
+            "category": "monitoring",
+            "severity": "info",
+            "node": "hybrid-memory",
+            "details": "={{ JSON.stringify({\n  overall_status: $json.overallStatus,\n  total_latency_ms: $json.totalLatencyMs,\n  healthy_backends: $json.healthyBackends,\n  issue_count: 0\n}) }}"
+          }
+        }
+      },
+      "id": "log-healthy",
+      "name": "Log Healthy Status",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1050, 100],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every 5 Minutes": {
+      "main": [[{ "node": "Call Detailed Health Check", "type": "main", "index": 0 }]]
+    },
+    "Call Detailed Health Check": {
+      "main": [[{ "node": "Analyze Health Status", "type": "main", "index": 0 }]]
+    },
+    "Analyze Health Status": {
+      "main": [[{ "node": "Has Issues?", "type": "main", "index": 0 }]]
+    },
+    "Has Issues?": {
+      "main": [
+        [
+          { "node": "Log Health Check", "type": "main", "index": 0 },
+          { "node": "Trigger Alert", "type": "main", "index": 0 }
+        ],
+        [{ "node": "Log Healthy Status", "type": "main", "index": 0 }]
+      ]
+    },
+    "Log Health Check": {
+      "main": [[{ "node": "Publish Health Status", "type": "main", "index": 0 }]]
+    },
+    "Trigger Alert": {
+      "main": [[{ "node": "Publish Health Status", "type": "main", "index": 0 }]]
+    },
+    "Log Healthy Status": {
+      "main": [[{ "node": "Publish Health Status", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    { "name": "memory", "id": "memory-tag" },
+    { "name": "monitoring", "id": "monitoring-tag" },
+    { "name": "hybrid-memory", "id": "hybrid-memory-tag" },
+    { "name": "prime-spark", "id": "prime-spark-tag" }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2025-11-28T00:00:00.000Z",
+  "versionId": "1"
+}

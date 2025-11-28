@@ -1,0 +1,168 @@
+version: '3.8'
+
+# ============================================
+# Lightweight Docker Compose for Pi5
+# Uses Redis Streams instead of Kafka
+# Reduced memory footprint (~2GB vs ~4GB)
+# ============================================
+
+services:
+  # ============================================
+  # CORE SERVICES
+  # ============================================
+
+  # Redis with Streams for messaging + cache + Celery
+  redis:
+    image: redis:7-alpine
+    container_name: prime-spark-redis
+    command: >
+      redis-server
+      --requirepass ${REDIS_PASSWORD:-primespark}
+      --maxmemory 512mb
+      --maxmemory-policy allkeys-lru
+      --appendonly yes
+      --appendfsync everysec
+    ports:
+      - "${REDIS_LOCAL_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+    networks:
+      - prime-spark-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-primespark}", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # PostgreSQL with TimescaleDB for analytics (single instance)
+  timescaledb:
+    image: timescale/timescaledb:latest-pg15
+    container_name: prime-spark-timescaledb
+    environment:
+      POSTGRES_DB: prime_spark
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - timescaledb-data:/var/lib/postgresql/data
+      - ./deployment/init-db.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    restart: unless-stopped
+    networks:
+      - prime-spark-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================
+  # API & APPLICATION
+  # ============================================
+
+  # Prime Spark AI API (connects to Redis Streams)
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.standard
+    container_name: prime-spark-api
+    environment:
+      - EDGE_ROUTER_IP=${EDGE_ROUTER_IP}
+      - EDGE_NAS_IP=${EDGE_NAS_IP}
+      - CONTROL_PC_IP=${CONTROL_PC_IP}
+      - SPARK_AGENT_IP=${SPARK_AGENT_IP}
+      - PRIMECORE1_IP=${PRIMECORE1_IP}
+      - PRIMECORE4_IP=${PRIMECORE4_IP}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-primespark}
+      - POSTGRES_HOST=timescaledb
+      - POSTGRES_PORT=5432
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+      # Use Redis Streams instead of Kafka
+      - MESSAGE_BROKER=redis_streams
+      - OLLAMA_EDGE_URL=${OLLAMA_EDGE_URL}
+      - OLLAMA_CLOUD_URL=${OLLAMA_CLOUD_URL}
+      - JWT_SECRET=${JWT_SECRET}
+      - ADMIN_USERNAME=${ADMIN_USERNAME}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD}
+    ports:
+      - "${API_PORT:-8000}:8000"
+    volumes:
+      - .:/app
+      - ${NAS_SHARE_PATH:-/tmp}:/mnt/nas
+    depends_on:
+      redis:
+        condition: service_healthy
+      timescaledb:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - prime-spark-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ============================================
+  # LIGHTWEIGHT WORKFLOW (DAGster instead of Airflow)
+  # Optional: For complex workflows, enable dagster profile
+  # ============================================
+
+  dagster:
+    image: dagster/dagster-cloud-agent:latest
+    container_name: prime-spark-dagster
+    environment:
+      - DAGSTER_HOME=/opt/dagster/dagster_home
+      - POSTGRES_HOST=timescaledb
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=dagster
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "${DAGSTER_PORT:-3000}:3000"
+    volumes:
+      - dagster-data:/opt/dagster/dagster_home
+      - ./pipeline/dagster:/opt/dagster/user_code
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    networks:
+      - prime-spark-network
+    restart: unless-stopped
+    profiles:
+      - workflow
+
+  # ============================================
+  # MONITORING (minimal)
+  # ============================================
+
+  # Node Exporter only (Prometheus/Grafana on primecore1)
+  node-exporter:
+    image: prom/node-exporter:latest
+    container_name: prime-spark-node-exporter
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.sysfs=/host/sys'
+      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+    ports:
+      - "9100:9100"
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    networks:
+      - prime-spark-network
+    restart: unless-stopped
+
+volumes:
+  redis-data:
+  timescaledb-data:
+  dagster-data:
+
+networks:
+  prime-spark-network:
+    driver: bridge

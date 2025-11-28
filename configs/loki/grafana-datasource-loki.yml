@@ -1,0 +1,51 @@
+# Grafana Datasource Configuration for Loki
+# Place in: configs/grafana/datasources/loki.yml
+# Grafana will auto-provision this datasource on startup
+
+apiVersion: 1
+
+datasources:
+  - name: Loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    # Or for remote Grafana: http://100.110.3.68:3100
+    isDefault: false
+    version: 1
+    editable: true
+    jsonData:
+      maxLines: 1000
+      derivedFields:
+        # Link to Prometheus metrics from logs
+        - datasourceUid: prometheus
+          matcherRegex: "traceID=(\\w+)"
+          name: TraceID
+          url: "$${__value.raw}"
+        # Extract container ID and link to metrics
+        - datasourceUid: prometheus
+          matcherRegex: "container_id=([a-f0-9]+)"
+          name: Container
+          url: "/d/docker-monitoring?var-container=$${__value.raw}"
+
+# After deployment, Loki will be available in Grafana:
+# 1. Navigate to Explore (compass icon)
+# 2. Select "Loki" from datasource dropdown
+# 3. Use LogQL queries:
+#
+# Example queries:
+#   {node="primecore1"}
+#   {container="prometheus"}
+#   {level="ERROR"}
+#   {category="ai-ml"}
+#   {job="docker"} |= "error"
+#   {service="ollama"} |~ "inference|completion"
+#
+# Rate queries:
+#   rate({job="docker"}[5m])
+#   sum by (container) (rate({level="ERROR"}[1m]))
+#
+# Pattern matching:
+#   {job="docker"} | pattern `<timestamp> <level> <message>`
+#
+# JSON extraction:
+#   {job="docker"} | json | line_format "{{.message}}"

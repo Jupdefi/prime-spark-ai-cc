@@ -1,0 +1,345 @@
+{
+  "name": "Hybrid Memory - Sync & Consolidation",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Every Hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "memory/sync",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": false
+        }
+      },
+      "id": "webhook-manual",
+      "name": "Webhook - Manual Sync",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [250, 500],
+      "webhookId": "memory-sync"
+    },
+    {
+      "parameters": {},
+      "id": "merge-triggers",
+      "name": "Merge Triggers",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [450, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Determine sync parameters\nconst input = $input.first();\nlet syncType = 'full';\nlet backends = ['qdrant', 'supabase', 'redis', 'agensgraph'];\nlet batchSize = 100;\nlet dryRun = false;\n\nif (input.json?.syncType) {\n  syncType = input.json.syncType;\n}\nif (input.json?.backends) {\n  backends = input.json.backends;\n}\nif (input.json?.batchSize) {\n  batchSize = input.json.batchSize;\n}\nif (input.json?.dryRun !== undefined) {\n  dryRun = input.json.dryRun;\n}\n\nreturn {\n  json: {\n    syncType,\n    backends,\n    batchSize,\n    dryRun,\n    startTime: new Date().toISOString(),\n    triggeredBy: input.json?.triggeredBy || 'schedule'\n  }\n};"
+      },
+      "id": "prepare-sync",
+      "name": "Prepare Sync Parameters",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [650, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://100.109.171.59:3000/memory/health_check_detailed",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "check-health",
+      "name": "Check Backend Health",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [850, 400],
+      "retryOnFail": true,
+      "maxRetries": 2
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validate backends are healthy before sync\nconst health = $input.first().json;\nconst syncParams = $('Prepare Sync Parameters').item.json;\nconst unhealthyBackends = [];\nconst healthyBackends = [];\n\nfor (const backend of syncParams.backends) {\n  if (health.backends?.[backend]?.healthy) {\n    healthyBackends.push(backend);\n  } else {\n    unhealthyBackends.push(backend);\n  }\n}\n\nconst canProceed = healthyBackends.length >= 2; // Need at least 2 backends for sync\n\nreturn {\n  json: {\n    ...syncParams,\n    canProceed,\n    healthyBackends,\n    unhealthyBackends,\n    healthCheck: health.overall\n  }\n};"
+      },
+      "id": "validate-backends",
+      "name": "Validate Backends",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1050, 400]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "can-proceed",
+              "leftValue": "={{ $json.canProceed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-proceed",
+      "name": "Can Proceed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1250, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://100.109.171.59:3000/memory/search",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  query: '*',\n  backends: ['redis'],\n  limit: $json.batchSize,\n  includeDecayed: false\n}) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "fetch-redis-cache",
+      "name": "Fetch Redis Cache Entries",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1450, 300],
+      "retryOnFail": true,
+      "maxRetries": 2
+    },
+    {
+      "parameters": {
+        "jsCode": "// Analyze cache entries for sync opportunities\nconst cacheResults = $input.first().json;\nconst syncParams = $('Validate Backends').item.json;\nconst entries = cacheResults.results || [];\n\n// Identify entries that may need syncing to persistent storage\nconst syncCandidates = entries.filter(entry => {\n  // Entries older than 30 minutes should be persisted\n  const createdAt = new Date(entry.created_at || entry.timestamp);\n  const ageMs = Date.now() - createdAt.getTime();\n  return ageMs > 30 * 60 * 1000; // 30 minutes\n});\n\nconst stats = {\n  totalCached: entries.length,\n  candidatesForSync: syncCandidates.length,\n  alreadySynced: entries.length - syncCandidates.length\n};\n\nreturn {\n  json: {\n    ...syncParams,\n    stats,\n    syncCandidates: syncCandidates.map(e => ({\n      id: e.id,\n      type: e.type,\n      importance: e.importance\n    }))\n  }\n};"
+      },
+      "id": "analyze-cache",
+      "name": "Analyze Cache",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1650, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://100.109.171.59:3000/memory/consolidate",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  force: $json.syncType === 'full',\n  batchSize: $json.batchSize,\n  dryRun: $json.dryRun,\n  backends: $json.healthyBackends\n}) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "run-consolidation",
+      "name": "Run Consolidation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1850, 300],
+      "retryOnFail": true,
+      "maxRetries": 1
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": { "value": "public" },
+        "table": { "value": "infrastructure_events" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "event_type": "memory.sync_completed",
+            "category": "memory",
+            "severity": "info",
+            "node": "hybrid-memory",
+            "details": "={{ JSON.stringify({\n  sync_type: $('Validate Backends').item.json.syncType,\n  triggered_by: $('Validate Backends').item.json.triggeredBy,\n  backends_synced: $('Validate Backends').item.json.healthyBackends,\n  cache_stats: $('Analyze Cache').item.json.stats,\n  consolidation_result: $json\n}) }}"
+          }
+        }
+      },
+      "id": "log-sync",
+      "name": "Log Sync Completed",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [2050, 300],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "topic": "prime-spark/memory/sync",
+        "message": "={{ JSON.stringify({\n  event: 'sync_completed',\n  sync_type: $('Validate Backends').item.json.syncType,\n  backends: $('Validate Backends').item.json.healthyBackends,\n  stats: $('Analyze Cache').item.json.stats,\n  timestamp: $now.toISO()\n}) }}",
+        "options": {}
+      },
+      "id": "notify-mqtt",
+      "name": "Publish Sync Event",
+      "type": "n8n-nodes-base.mqtt",
+      "typeVersion": 1,
+      "position": [2250, 300],
+      "credentials": {
+        "mqtt": {
+          "id": "primecore1-mqtt",
+          "name": "PrimeCore1 MQTT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({\n  success: true,\n  syncType: $('Validate Backends').item.json.syncType,\n  backends: $('Validate Backends').item.json.healthyBackends,\n  stats: $('Analyze Cache').item.json.stats,\n  consolidation: $('Run Consolidation').item.json\n}) }}",
+        "options": {}
+      },
+      "id": "success-response",
+      "name": "Success Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2450, 300]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": { "value": "public" },
+        "table": { "value": "infrastructure_events" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "event_type": "memory.sync_skipped",
+            "category": "memory",
+            "severity": "warning",
+            "node": "hybrid-memory",
+            "details": "={{ JSON.stringify({\n  reason: 'insufficient_healthy_backends',\n  healthy_backends: $json.healthyBackends,\n  unhealthy_backends: $json.unhealthyBackends,\n  required: 2\n}) }}"
+          }
+        }
+      },
+      "id": "log-skipped",
+      "name": "Log Sync Skipped",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1450, 500],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseCode": 503,
+        "responseBody": "={{ JSON.stringify({\n  success: false,\n  error: 'Insufficient healthy backends for sync',\n  healthyBackends: $json.healthyBackends,\n  unhealthyBackends: $json.unhealthyBackends\n}) }}",
+        "options": {}
+      },
+      "id": "skip-response",
+      "name": "Skip Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1650, 500]
+    }
+  ],
+  "connections": {
+    "Every Hour": {
+      "main": [[{ "node": "Merge Triggers", "type": "main", "index": 0 }]]
+    },
+    "Webhook - Manual Sync": {
+      "main": [[{ "node": "Merge Triggers", "type": "main", "index": 1 }]]
+    },
+    "Merge Triggers": {
+      "main": [[{ "node": "Prepare Sync Parameters", "type": "main", "index": 0 }]]
+    },
+    "Prepare Sync Parameters": {
+      "main": [[{ "node": "Check Backend Health", "type": "main", "index": 0 }]]
+    },
+    "Check Backend Health": {
+      "main": [[{ "node": "Validate Backends", "type": "main", "index": 0 }]]
+    },
+    "Validate Backends": {
+      "main": [[{ "node": "Can Proceed?", "type": "main", "index": 0 }]]
+    },
+    "Can Proceed?": {
+      "main": [
+        [{ "node": "Fetch Redis Cache Entries", "type": "main", "index": 0 }],
+        [{ "node": "Log Sync Skipped", "type": "main", "index": 0 }]
+      ]
+    },
+    "Fetch Redis Cache Entries": {
+      "main": [[{ "node": "Analyze Cache", "type": "main", "index": 0 }]]
+    },
+    "Analyze Cache": {
+      "main": [[{ "node": "Run Consolidation", "type": "main", "index": 0 }]]
+    },
+    "Run Consolidation": {
+      "main": [[{ "node": "Log Sync Completed", "type": "main", "index": 0 }]]
+    },
+    "Log Sync Completed": {
+      "main": [[{ "node": "Publish Sync Event", "type": "main", "index": 0 }]]
+    },
+    "Publish Sync Event": {
+      "main": [[{ "node": "Success Response", "type": "main", "index": 0 }]]
+    },
+    "Log Sync Skipped": {
+      "main": [[{ "node": "Skip Response", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    { "name": "memory", "id": "memory-tag" },
+    { "name": "sync", "id": "sync-tag" },
+    { "name": "hybrid-memory", "id": "hybrid-memory-tag" },
+    { "name": "prime-spark", "id": "prime-spark-tag" }
+  ],
+  "triggerCount": 2,
+  "updatedAt": "2025-11-28T00:00:00.000Z",
+  "versionId": "1"
+}

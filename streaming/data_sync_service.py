@@ -1,13 +1,16 @@
 """
 Data Synchronization Service
 Syncs data between edge devices and cloud in real-time
+Updated to use Redis Streams instead of Kafka
 """
 import asyncio
 import logging
+import os
 from typing import Dict, Any
 from datetime import datetime
 
-from streaming.kafka_manager import get_kafka_manager, StreamMessage
+# Use Redis Streams instead of Kafka
+from streaming.redis_streams_manager import get_streams_manager, StreamMessage
 from analytics.timeseries_db import timescale_db
 from memory.memory_manager import memory
 
@@ -19,25 +22,33 @@ class DataSyncService:
     Synchronizes data between edge and cloud.
 
     Architecture:
-    - Edge devices publish to Kafka topics
-    - Service consumes from Kafka
+    - Edge devices publish to Redis Streams
+    - Service consumes from streams
     - Data is persisted to TimescaleDB
     - Critical data cached in memory tiers
     """
 
     def __init__(self):
-        self.kafka = get_kafka_manager()
+        self.streams = None  # Initialized async
         self.running = False
+        self._redis_url = os.getenv('REDIS_URL', 'redis://localhost:6379')
+        self._redis_password = os.getenv('REDIS_PASSWORD')
 
     async def start(self):
         """Start data synchronization"""
         logger.info("Starting data sync service...")
 
+        # Initialize Redis Streams manager
+        self.streams = await get_streams_manager(
+            redis_url=self._redis_url,
+            password=self._redis_password
+        )
+
         # Initialize database
         await timescale_db.initialize_schema()
 
-        # Subscribe to edge topics
-        self.kafka.subscribe_consumer(
+        # Subscribe to edge streams
+        await self.streams.subscribe_consumer(
             topics=['edge.telemetry', 'edge.ai.inference', 'edge.sensors'],
             group_id='data-sync-service',
             callback=self._process_message
@@ -46,16 +57,16 @@ class DataSyncService:
         self.running = True
         logger.info("Data sync service started successfully")
 
-    def _process_message(self, message: StreamMessage):
-        """Process incoming Kafka message"""
+    async def _process_message(self, message: StreamMessage):
+        """Process incoming stream message"""
         try:
             # Route to appropriate handler based on topic
             if message.topic == 'edge.telemetry':
-                asyncio.create_task(self._handle_telemetry(message))
+                await self._handle_telemetry(message)
             elif message.topic == 'edge.ai.inference':
-                asyncio.create_task(self._handle_ai_inference(message))
+                await self._handle_ai_inference(message)
             elif message.topic == 'edge.sensors':
-                asyncio.create_task(self._handle_sensor_data(message))
+                await self._handle_sensor_data(message)
 
         except Exception as e:
             logger.error(f"Error processing message: {e}")
@@ -139,17 +150,18 @@ class DataSyncService:
         logger.debug(f"Processed sensor data for {device_id}/{sensor_type}")
 
     async def publish_edge_metrics(self, device_id: str, metrics: Dict[str, Any]):
-        """Publish edge metrics to Kafka"""
-        await self.kafka.send_message(
-            topic='edge.telemetry',
-            message={
-                'device_id': device_id,
-                'type': 'system_metrics',
-                'metrics': metrics
-            },
-            key=device_id,
-            source='edge'
-        )
+        """Publish edge metrics to Redis Streams"""
+        if self.streams:
+            await self.streams.send_message(
+                topic='edge.telemetry',
+                message={
+                    'device_id': device_id,
+                    'type': 'system_metrics',
+                    'metrics': metrics
+                },
+                key=device_id,
+                source='edge'
+            )
 
     async def publish_ai_inference(
         self,
@@ -158,21 +170,23 @@ class DataSyncService:
         result: Dict[str, Any]
     ):
         """Publish AI inference result"""
-        await self.kafka.send_message(
-            topic='edge.ai.inference',
-            message={
-                'device_id': device_id,
-                'model': model,
-                'result': result
-            },
-            key=device_id,
-            source='edge'
-        )
+        if self.streams:
+            await self.streams.send_message(
+                topic='edge.ai.inference',
+                message={
+                    'device_id': device_id,
+                    'model': model,
+                    'result': result
+                },
+                key=device_id,
+                source='edge'
+            )
 
     async def stop(self):
         """Stop data synchronization"""
         self.running = False
-        self.kafka.close()
+        if self.streams:
+            await self.streams.close()
         await timescale_db.disconnect()
         logger.info("Data sync service stopped")
 

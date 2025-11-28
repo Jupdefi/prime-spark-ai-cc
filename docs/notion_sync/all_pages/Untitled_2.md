@@ -2,226 +2,66 @@
 
 *Synced from Notion*
 
-🔗 [View in Notion](https://notion.so/2a3c730ec2c8814bb49fec2223347d8c)
+🔗 [View in Notion](https://notion.so/1d5c730ec2c88023bc42d1056855f8c1)
 
 ---
 
-# 📸 Screenshot Documentation Guide
 
-How to add visual documentation to your Prime Spark workspace
+🔗 **Child Page:** [Prime Spark AI - Site Map (1)](https://notion.so/2a3c730ec2c880ba9506d96546d66462)
 
-## 🎯
+🏛️ Command Dashboard
 
-## Why Screenshots Matter
+⚡ Prime Spark Quick Start
 
-✅
+📡 Prime Spark Infrastructure Hub
 
-Faster Understanding
+📖 Master Index
 
-- Visual reference beats text descriptions
+🔐 Prime Spark Master Credentials & Environment Variables
 
-✅
+Mission, Vision, Values
 
-Easier Troubleshooting
+🤖 Claude Code Services
 
-- See what's expected vs what's broken
+Build logs
 
-✅
+Prime Spark AI To Do list
 
-Better Onboarding
+Spark prime-prime agent
 
-- New users can follow along visually
+Home lab local  AI systems
 
-✅
+PRIME SPARK N8N WORKFLOW MASTER CATALOG - 140+ Workflows
 
-Memory Aid
+Primecore1-orchestration
 
-- Refresh your memory on UI layouts
+Primecore2-memory
 
-## 📷
+Primecore3-voice systems
 
-## What to Screenshot
 
-### Priority 1: Service Dashboards
+🔗 **Child Page:** [Primecore4-image and code](https://notion.so/2a3c730ec2c88093b152d741b41e08f9)
 
-### Priority 2: Configuration Screens
+Spiral System Ethics & Access
 
-### Priority 3: Error States
+Spiral Memory MCP
 
-## 📱
+DEPLOY: Prime Spark MCP Setup to Pi 5
 
-## Taking Screenshots
+Spark truth triangulation system
 
-### From iPhone:
+Local Spark voice agent-raspberry pi 5-16gb
 
-1. Press
+Supabase_database
 
-1. : Side button + Volume Up simultaneously
+🏷️ Tagging System Guide
 
-1. Find
+📋 Templates Library
 
-1. : Photos app > Screenshots album
+📸 Screenshot Documentation Guide
 
-1. Upload
+Voice Hub Deployment
 
-1. : To Notion via:
+Prime Spark Deployment Hub
 
-### From Desktop/Laptop:
-
-• Mac
-
-• : Cmd + Shift + 4 (select area)
-
-• Windows
-
-• : Win + Shift + S
-
-• Linux
-
-• : PrtScn or screenshot tool
-
-### From SSH Terminal:
-
-```bash
-# Take screenshot of terminal
-# (This captures command output as text, better than image)
-command > output.txt
-cat output.txt
-# Then copy/paste into Notion code block
-```
-
-## 🗓️
-
-## Where to Add Screenshots
-
-### Infrastructure Hub
-
-### (📡)
-
-Add screenshots of:
-
-• Dashboard showing 29+ containers
-
-• Resource usage (CPU/RAM/Disk)
-
-• Network topology visualization
-
-• Service status overview
-
-How to Add:
-
-1. Open Infrastructure Hub page
-
-1. Navigate to relevant section
-
-1. Type
-
-1. /image
-
-1. to insert image block
-
-1. Upload screenshot
-
-1. Add caption below describing what's shown
-
-### Claude Code Services
-
-### (🤖)
-
-Add screenshots of:
-
-• MCP Servers database view
-
-• Example deployed MCP in action
-
-• Deployment Scripts database
-
-• Pi sync script running
-
-### Quick Start Guide
-
-### (⚡)
-
-Add screenshots of:
-
-• Each service's landing page
-
-• Common actions in progress
-
-• Where to find key buttons/features
-
-### Agent Pages
-
-Add screenshots of:
-
-• Agent prompts in Open-WebUI
-
-• Example conversations
-
-• Agent-specific workflows
-
-## 🎨
-
-## Screenshot Best Practices
-
-### DO:
-
-✅ Use full window captures for context
-
-✅ Highlight important areas with arrows/boxes (use markup tools)
-
-✅ Add descriptive captions
-
-✅ Keep file sizes reasonable (compress if >2MB)
-
-✅ Use consistent naming:
-
-service-name-feature-date.png
-
-### DON'T:
-
-❌ Expose API keys or passwords
-
-❌ Include personal data unnecessarily
-
-❌ Use blurry or low-res images
-
-❌ Forget to add captions
-
-❌ Capture irrelevant screen areas
-
-## ✏️
-
-## Annotation Tools
-
-### iPhone:
-
-• Markup
-
-• : Tap screenshot > Markup > Add arrows, text, highlights
-
-• Apps
-
-• :
-
-### Desktop:
-
-• Mac
-
-• : Preview > Markup Toolbar
-
-• Windows
-
-• : Snip & Sketch > annotation tools
-
-• Cross-platform
-
-• :
-
-## 📝
-
-## Template Screenshot Checklist
-
-For each major service, capture:
-
-### Service Overview:
+📚 Prime Spark Glossary

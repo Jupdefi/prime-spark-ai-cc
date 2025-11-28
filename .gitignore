@@ -136,3 +136,21 @@ notion_export/
 
 # N8N workflows with credentials
 n8n_integration/workflows/*credentials*.json
+spiral-memory-mcp/
+services/voice-studio/
+
+# MCP config with secrets
+.mcp.json
+
+# Credential files
+PORTAINER_CREDENTIALS.txt
+**/Prime Spark Master Credentials*
+.env.backup.*
+CREDENTIALS_REFERENCE.md
+
+# Files with embedded credentials or secrets
+SESSION_COMPLETE_CONSCIOUSNESS.md
+AUTONOMOUS_AGENT.md
+ENGINEERING_TEAM_DEPLOYED.md
+AI_BRIDGE_DEPLOYED.md
+docs/notion_sync/all_pages/Prime Spark - Installation Scripts  Files.md

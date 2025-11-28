@@ -1,0 +1,160 @@
+{
+  "name": "Hybrid Memory - Search",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "memory/search",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": false
+        }
+      },
+      "id": "webhook-search",
+      "name": "Webhook - Search Memory",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [250, 300],
+      "webhookId": "memory-search"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://100.109.171.59:3000/memory/search",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  query: $json.query,\n  memoryTypes: $json.memoryTypes,\n  backends: $json.backends,\n  agent: $json.agent,\n  session: $json.session,\n  tags: $json.tags,\n  minImportance: $json.minImportance,\n  maxRadius: $json.maxRadius,\n  semanticThreshold: $json.semanticThreshold || 0.5,\n  limit: $json.limit || 10,\n  includeDecayed: $json.includeDecayed || false\n}) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "mcp-search",
+      "name": "Call MCP Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [450, 300],
+      "retryOnFail": true,
+      "maxRetries": 2
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "search-success",
+              "leftValue": "={{ $json.success }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-result",
+      "name": "Search Successful?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": { "value": "public" },
+        "table": { "value": "infrastructure_events" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "event_type": "memory.searched",
+            "category": "memory",
+            "severity": "info",
+            "node": "hybrid-memory",
+            "details": "={{ JSON.stringify({\n  query: $('Webhook - Search Memory').item.json.query,\n  results_count: $json.count,\n  backends: $('Webhook - Search Memory').item.json.backends,\n  memory_types: $('Webhook - Search Memory').item.json.memoryTypes,\n  agent: $('Webhook - Search Memory').item.json.agent\n}) }}"
+          }
+        }
+      },
+      "id": "log-search",
+      "name": "Log Search Performed",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [850, 200],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({\n  success: true,\n  query: $('Webhook - Search Memory').item.json.query,\n  count: $('Call MCP Search').item.json.count,\n  results: $('Call MCP Search').item.json.results\n}) }}",
+        "options": {}
+      },
+      "id": "success-response",
+      "name": "Success Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1050, 200]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseCode": 500,
+        "responseBody": "={{ JSON.stringify({\n  success: false,\n  error: $json.error || 'Search failed'\n}) }}",
+        "options": {}
+      },
+      "id": "error-response",
+      "name": "Error Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [850, 400]
+    }
+  ],
+  "connections": {
+    "Webhook - Search Memory": {
+      "main": [[{ "node": "Call MCP Search", "type": "main", "index": 0 }]]
+    },
+    "Call MCP Search": {
+      "main": [[{ "node": "Search Successful?", "type": "main", "index": 0 }]]
+    },
+    "Search Successful?": {
+      "main": [
+        [{ "node": "Log Search Performed", "type": "main", "index": 0 }],
+        [{ "node": "Error Response", "type": "main", "index": 0 }]
+      ]
+    },
+    "Log Search Performed": {
+      "main": [[{ "node": "Success Response", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    { "name": "memory", "id": "memory-tag" },
+    { "name": "hybrid-memory", "id": "hybrid-memory-tag" },
+    { "name": "prime-spark", "id": "prime-spark-tag" }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2025-11-28T00:00:00.000Z",
+  "versionId": "1"
+}

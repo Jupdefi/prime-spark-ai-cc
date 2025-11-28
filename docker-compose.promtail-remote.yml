@@ -1,0 +1,78 @@
+version: '3.8'
+
+# Promtail Remote Deployment
+# Deploy this on: PrimeCore2, PrimeCore3, PrimeCore4, Pi5
+# Sends logs to Loki on PrimeCore1 (100.110.3.68:3100)
+
+networks:
+  prime-spark-network:
+    name: prime-spark-network
+    driver: bridge
+
+services:
+  promtail:
+    image: grafana/promtail:latest
+    container_name: promtail
+    restart: unless-stopped
+    volumes:
+      # Promtail config (copy from prime-spark-ai/configs/loki/)
+      - ./promtail-config.yml:/etc/promtail/config.yml:ro
+      # System logs
+      - /var/log:/var/log:ro
+      # Docker container logs
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      # Docker socket for service discovery
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    command: -config.file=/etc/promtail/config.yml
+    networks:
+      - prime-spark-network
+    environment:
+      - TZ=UTC
+      # Set these per node:
+      - HOSTNAME=${NODE_HOSTNAME:-unknown}
+      - NODE_IP=${NODE_IP:-unknown}
+    labels:
+      - "com.primespark.service=promtail"
+      - "com.primespark.description=Log Shipper"
+      - "com.primespark.category=observability"
+
+# Deployment Instructions:
+#
+# 1. Copy promtail-config.yml to each node:
+#    scp configs/loki/promtail-config.yml primecore2:/opt/prime-spark/
+#
+# 2. Create .env file on each node:
+#    NODE_HOSTNAME=primecore2
+#    NODE_IP=100.89.173.82
+#
+# 3. Deploy Promtail on each node:
+#    docker-compose -f docker-compose.promtail-remote.yml up -d
+#
+# Node-specific configurations:
+#
+# PrimeCore2:
+#   NODE_HOSTNAME=primecore2
+#   NODE_IP=100.89.173.82
+#
+# PrimeCore3:
+#   NODE_HOSTNAME=primecore3
+#   NODE_IP=100.103.152.91
+#
+# PrimeCore4:
+#   NODE_HOSTNAME=primecore4
+#   NODE_IP=100.109.95.14
+#
+# Pi5:
+#   NODE_HOSTNAME=pi5
+#   NODE_IP=100.109.171.59
+#
+# Verification:
+#   # Check Promtail is running
+#   docker ps | grep promtail
+#
+#   # Check logs are being sent
+#   docker logs promtail
+#
+#   # Query logs from Grafana
+#   http://100.110.3.68:3000/explore
+#   {node="primecore2"}

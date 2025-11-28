@@ -166,3 +166,192 @@ curl -X POST http://100.119.209.90:5678/webhook/alert/trigger \
 ```bash
 curl http://100.119.209.90:5678/webhook/agents/discover
 ```
+
+---
+
+## Hybrid Memory Workflows
+
+The following workflows integrate with the Spiral Memory MCP system for hybrid memory management.
+
+### 6. Hybrid Memory - Store (`6-hybrid-memory-store.json`)
+Stores memories in the hybrid memory system via n8n webhook.
+
+**Endpoints:**
+- `POST /webhook/memory/store` - Store a memory
+
+**Features:**
+- Forwards to MCP store endpoint
+- Logs storage events to infrastructure_events
+- MQTT notification on successful storage
+- Error handling with detailed logging
+
+**Request Body:**
+```json
+{
+  "content": "The memory content to store",
+  "tags": ["optional", "tags"],
+  "importance": 0.7,
+  "agent": "agent-identifier",
+  "session": "session-id",
+  "memoryType": "episodic|semantic|procedural",
+  "metadata": {}
+}
+```
+
+### 7. Hybrid Memory - Search (`7-hybrid-memory-search.json`)
+Searches memories across hybrid backends via n8n webhook.
+
+**Endpoints:**
+- `POST /webhook/memory/search` - Search memories
+
+**Features:**
+- Multi-backend search (Qdrant, Supabase, Redis, AgensGraph)
+- Semantic similarity threshold
+- Memory type and tag filtering
+- Search event logging
+
+**Request Body:**
+```json
+{
+  "query": "What did we discuss about deployment?",
+  "memoryTypes": ["episodic", "semantic"],
+  "backends": ["qdrant", "supabase"],
+  "agent": "optional-agent-filter",
+  "session": "optional-session-filter",
+  "tags": ["optional-tag-filter"],
+  "minImportance": 0.5,
+  "semanticThreshold": 0.5,
+  "limit": 10,
+  "includeDecayed": false
+}
+```
+
+### 8. Hybrid Memory - Health Monitor (`8-hybrid-memory-health-monitor.json`)
+Monitors health of all hybrid memory backends.
+
+**Trigger:** Every 5 minutes (scheduled)
+
+**Backends Monitored:**
+- Qdrant (vector search)
+- Supabase (structured storage)
+- Redis (caching)
+- Ollama (embeddings)
+- Whisper (voice transcription)
+- AgensGraph (graph database)
+
+**Features:**
+- Detailed health check analysis
+- Latency monitoring per backend
+- Automatic alert triggering for unhealthy backends
+- MQTT health status publishing
+- Critical/degraded/healthy status classification
+
+**Alert Severity:**
+- `critical`: Qdrant, Redis, or Ollama down
+- `high`: Other backends down
+- `medium`: High latency (>5000ms)
+
+### 9. Voice to Memory Pipeline (`9-voice-to-memory-pipeline.json`)
+Transcribes voice audio and optionally stores as memory.
+
+**Endpoints:**
+- `POST /webhook/memory/voice` - Process voice input
+
+**Features:**
+- Base64 audio or binary upload support
+- Multi-language transcription via Whisper
+- Optional automatic memory storage
+- Voice event MQTT notifications
+
+**Request Body (JSON):**
+```json
+{
+  "audio": "base64-encoded-audio-data",
+  "language": "en",
+  "storeAsMemory": true,
+  "agent": "voice-agent",
+  "session": "session-id",
+  "tags": ["voice", "meeting"]
+}
+```
+
+**Binary Upload:**
+Upload audio file as `multipart/form-data` with field name `audio`.
+
+### 10. Hybrid Memory - Sync & Consolidation (`10-hybrid-memory-sync.json`)
+Synchronizes and consolidates memories across backends.
+
+**Endpoints:**
+- `POST /webhook/memory/sync` - Manual sync trigger
+
+**Trigger:** Every 1 hour (scheduled)
+
+**Features:**
+- Health validation before sync
+- Redis cache analysis
+- Memory consolidation across backends
+- Dry-run mode support
+- MQTT sync event notifications
+
+**Request Body (Manual Sync):**
+```json
+{
+  "syncType": "full|incremental",
+  "backends": ["qdrant", "supabase", "redis", "agensgraph"],
+  "batchSize": 100,
+  "dryRun": false,
+  "triggeredBy": "manual"
+}
+```
+
+---
+
+## Memory API Usage Examples
+
+### Store a Memory
+```bash
+curl -X POST http://100.119.209.90:5678/webhook/memory/store \
+  -H "Content-Type: application/json" \
+  -d '{
+    "content": "The deployment to PrimeCore4 completed successfully at 2:30 PM",
+    "tags": ["deployment", "primecore4", "success"],
+    "importance": 0.8,
+    "agent": "deployment-monitor",
+    "memoryType": "episodic"
+  }'
+```
+
+### Search Memories
+```bash
+curl -X POST http://100.119.209.90:5678/webhook/memory/search \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": "deployment status primecore4",
+    "memoryTypes": ["episodic"],
+    "semanticThreshold": 0.6,
+    "limit": 5
+  }'
+```
+
+### Process Voice Input
+```bash
+# With base64 audio
+curl -X POST http://100.119.209.90:5678/webhook/memory/voice \
+  -H "Content-Type: application/json" \
+  -d '{
+    "audio": "'$(base64 -w0 recording.wav)'",
+    "language": "en",
+    "storeAsMemory": true,
+    "tags": ["meeting", "notes"]
+  }'
+```
+
+### Trigger Manual Sync
+```bash
+curl -X POST http://100.119.209.90:5678/webhook/memory/sync \
+  -H "Content-Type: application/json" \
+  -d '{
+    "syncType": "full",
+    "triggeredBy": "admin"
+  }'
+```

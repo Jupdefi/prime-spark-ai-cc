@@ -1,0 +1,197 @@
+version: '3.8'
+
+# Prime Spark AI - Spark Agent Voice Processing Stack
+# Hardware: Pironman5 Max Pi5 16GB, 2TB NVMe, Hailo-8, ReSpeaker 4-Mic Array
+# Purpose: System voice interface with hardware-accelerated inference
+
+networks:
+  spark-agent-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/24
+
+services:
+  # Whisper Speech-to-Text (Hailo-8 accelerated)
+  whisper-stt:
+    image: onerahmet/openai-whisper-asr-webservice:latest-gpu
+    container_name: spark-agent-whisper
+    restart: unless-stopped
+    ports:
+      - "9000:9000"
+    environment:
+      ASR_MODEL: large-v3
+      ASR_ENGINE: faster_whisper
+      ASR_DEVICE: hailo
+    devices:
+      - /dev/hailo0:/dev/hailo0  # Hailo-8 AI accelerator
+      - /dev/snd:/dev/snd        # Audio devices
+    volumes:
+      - ./whisper-models:/root/.cache/whisper
+      - /dev/shm:/dev/shm
+    networks:
+      - spark-agent-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Piper Text-to-Speech
+  piper-tts:
+    image: rhasspy/wyoming-piper:latest
+    container_name: spark-agent-piper
+    restart: unless-stopped
+    ports:
+      - "10200:10200"
+    volumes:
+      - ./piper-voices:/data
+      - /dev/shm:/dev/shm
+    devices:
+      - /dev/snd:/dev/snd
+    command: --voice en_US-amy-medium
+    networks:
+      - spark-agent-network
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "10200"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Voice Agent Coordinator
+  voice-agent:
+    build:
+      context: ./voice-agent
+      dockerfile: Dockerfile
+    container_name: spark-agent-coordinator
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      # Tailscale Mesh URLs
+      - OLLAMA_HOST=http://${PI5_TAILSCALE:-100.109.171.59}:11434
+      - MQTT_BROKER=mqtt://${PRIMECORE1_TAILSCALE:-100.110.3.68}:1883
+      - WHISPER_URL=http://whisper-stt:9000
+      - PIPER_URL=http://piper-tts:10200
+
+      # Audio Configuration
+      - AUDIO_DEVICE=plughw:CARD=ArrayUAC10,DEV=0  # ReSpeaker 4-Mic
+      - AUDIO_CHANNELS=4
+      - AUDIO_RATE=16000
+      - AUDIO_FORMAT=S16_LE
+
+      # Hailo Configuration
+      - HAILO_ENABLED=true
+      - HAILO_DEVICE=/dev/hailo0
+
+      # Agent Configuration
+      - AGENT_ID=spark-agent-1
+      - AGENT_NAME=Spark Voice Agent
+      - WAKE_WORD=hey spark
+      - WAKE_WORD_THRESHOLD=0.6
+
+      # MQTT Topics
+      - MQTT_TOPIC_VOICE_INPUT=spark/voice/input
+      - MQTT_TOPIC_VOICE_OUTPUT=spark/voice/output
+      - MQTT_TOPIC_TELEMETRY=spark/telemetry
+      - MQTT_TOPIC_COMMANDS=spark/commands
+
+      # LLM Configuration
+      - LLM_MODEL=llama3.2:latest
+      - LLM_TEMPERATURE=0.7
+      - LLM_MAX_TOKENS=500
+      - LLM_SYSTEM_PROMPT=You are a helpful AI voice assistant named Spark.
+
+      # Feature Flags
+      - ENABLE_VAD=true           # Voice Activity Detection
+      - ENABLE_BEAMFORMING=true   # ReSpeaker beamforming
+      - ENABLE_AEC=true           # Acoustic Echo Cancellation
+      - ENABLE_DOA=true           # Direction of Arrival
+      - ENABLE_NOISE_SUPPRESSION=true
+    devices:
+      - /dev/hailo0:/dev/hailo0
+      - /dev/snd:/dev/snd
+    volumes:
+      - ./voice-agent/config:/app/config
+      - ./voice-agent/logs:/app/logs
+      - /dev/shm:/dev/shm
+    depends_on:
+      - whisper-stt
+      - piper-tts
+    networks:
+      - spark-agent-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Local Ollama Instance (optional - can use Pi5 via Tailscale)
+  ollama:
+    image: ollama/ollama:latest
+    container_name: spark-agent-ollama
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - /mnt/models/ollama:/root/.ollama
+    deploy:
+      resources:
+        limits:
+          memory: 8G
+    networks:
+      - spark-agent-network
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+
+  # MQTT Client for Edge Telemetry
+  mqtt-client:
+    image: eclipse-mosquitto:2
+    container_name: spark-agent-mqtt-client
+    restart: unless-stopped
+    environment:
+      - MQTT_BROKER_HOST=${PRIMECORE1_TAILSCALE:-100.110.3.68}
+      - MQTT_BROKER_PORT=1883
+      - MQTT_USERNAME=${MQTT_USERNAME}
+      - MQTT_PASSWORD=${MQTT_PASSWORD}
+    volumes:
+      - ./mqtt-client/config:/mosquitto/config
+    networks:
+      - spark-agent-network
+    command: mosquitto_sub -h ${PRIMECORE1_TAILSCALE:-100.110.3.68} -t "spark/#" -v
+
+  # Prometheus Node Exporter
+  node-exporter:
+    image: prom/node-exporter:latest
+    container_name: spark-agent-node-exporter
+    restart: unless-stopped
+    ports:
+      - "9100:9100"
+    command:
+      - '--path.rootfs=/host'
+    volumes:
+      - /:/host:ro,rslave
+    networks:
+      - spark-agent-network
+    pid: host
+
+  # Portainer Agent (for remote management)
+  portainer-agent:
+    image: portainer/agent:latest
+    container_name: spark-agent-portainer-agent
+    restart: unless-stopped
+    ports:
+      - "9001:9001"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/lib/docker/volumes:/var/lib/docker/volumes
+    networks:
+      - spark-agent-network
+
+volumes:
+  whisper-models:
+  piper-voices:
+  ollama-models:

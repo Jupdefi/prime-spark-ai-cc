@@ -1,0 +1,264 @@
+{
+  "groups": {
+    "group:admin": ["YOUR_EMAIL@example.com"],
+    "group:infrastructure": [
+      "primecore1",
+      "primecore2",
+      "primecore3",
+      "primecore4",
+      "pi5"
+    ],
+    "group:edge-nodes": [
+      "pi5",
+      "spark-agent"
+    ],
+    "group:ai-ml-nodes": [
+      "primecore1",
+      "primecore3",
+      "primecore4",
+      "pi5",
+      "spark-agent"
+    ],
+    "group:data-nodes": [
+      "primecore2",
+      "pi5"
+    ],
+    "group:monitoring-nodes": [
+      "primecore1"
+    ],
+    "group:storage-nodes": [
+      "primecore2",
+      "argon-eon"
+    ]
+  },
+  "tagOwners": {
+    "tag:monitoring": ["group:admin"],
+    "tag:ai-ml": ["group:admin"],
+    "tag:data": ["group:admin"],
+    "tag:storage": ["group:admin"],
+    "tag:edge": ["group:admin"],
+    "tag:voice": ["group:admin"],
+    "tag:infrastructure": ["group:admin"]
+  },
+  "acls": [
+    {
+      "action": "accept",
+      "src": ["group:admin"],
+      "dst": [
+        "group:infrastructure:*",
+        "group:edge-nodes:*",
+        "group:storage-nodes:*"
+      ]
+    },
+    {
+      "action": "accept",
+      "src": ["primecore1"],
+      "dst": [
+        "primecore1:9090,3000",
+        "primecore2:9100,8080",
+        "primecore3:9100",
+        "primecore4:9100,8080",
+        "pi5:9100",
+        "spark-agent:9100",
+        "argon-eon:9100"
+      ]
+    },
+    {
+      "action": "accept",
+      "src": ["group:infrastructure"],
+      "dst": ["primecore1:9090,3000"]
+    },
+    {
+      "action": "accept",
+      "src": [
+        "primecore1",
+        "primecore2",
+        "primecore3",
+        "primecore4",
+        "pi5",
+        "spark-agent"
+      ],
+      "dst": ["primecore1:3100"]
+    },
+    {
+      "action": "accept",
+      "src": [
+        "group:ai-ml-nodes",
+        "group:edge-nodes"
+      ],
+      "dst": ["primecore1:1883,9091"]
+    },
+    {
+      "action": "accept",
+      "src": ["group:ai-ml-nodes"],
+      "dst": [
+        "pi5:11434",
+        "primecore4:11434"
+      ]
+    },
+    {
+      "action": "accept",
+      "src": ["group:ai-ml-nodes"],
+      "dst": [
+        "primecore3:9000,10200",
+        "spark-agent:9000,10200"
+      ]
+    },
+    {
+      "action": "accept",
+      "src": ["group:ai-ml-nodes"],
+      "dst": ["primecore4:6333,6334"]
+    },
+    {
+      "action": "accept",
+      "src": ["group:ai-ml-nodes"],
+      "dst": ["primecore1:3001,8188"]
+    },
+    {
+      "action": "accept",
+      "src": [
+        "group:ai-ml-nodes",
+        "group:infrastructure"
+      ],
+      "dst": [
+        "primecore2:8000,3001",
+        "primecore2:5432"
+      ]
+    },
+    {
+      "action": "accept",
+      "src": ["group:infrastructure"],
+      "dst": ["primecore2:80"]
+    },
+    {
+      "action": "accept",
+      "src": ["group:infrastructure"],
+      "dst": ["primecore2:9000,9001"]
+    },
+    {
+      "action": "accept",
+      "src": ["group:infrastructure"],
+      "dst": [
+        "pi5:8081",
+        "primecore1:5678",
+        "primecore1:8081"
+      ]
+    },
+    {
+      "action": "accept",
+      "src": [
+        "group:edge-nodes",
+        "group:ai-ml-nodes"
+      ],
+      "dst": ["pi5:9092,2181,8080"]
+    },
+    {
+      "action": "accept",
+      "src": ["group:infrastructure"],
+      "dst": ["pi5:5433,5432,5434"]
+    },
+    {
+      "action": "accept",
+      "src": [
+        "group:infrastructure",
+        "group:edge-nodes"
+      ],
+      "dst": ["argon-eon:2049,111,20048"]
+    },
+    {
+      "action": "accept",
+      "src": ["group:infrastructure"],
+      "dst": [
+        "primecore1:8200",
+        "primecore2:8200",
+        "primecore3:8200",
+        "primecore4:8200",
+        "pi5:8200"
+      ]
+    },
+    {
+      "action": "accept",
+      "src": ["group:infrastructure"],
+      "dst": [
+        "primecore1:8500,8600",
+        "primecore2:8500,8600",
+        "primecore4:8500,8600"
+      ]
+    },
+    {
+      "action": "accept",
+      "src": ["group:admin"],
+      "dst": ["primecore1:9000,9443"]
+    },
+    {
+      "action": "accept",
+      "src": ["primecore1"],
+      "dst": [
+        "primecore2:9001",
+        "primecore3:9001",
+        "primecore4:9001",
+        "pi5:9001",
+        "spark-agent:9001",
+        "argon-eon:9001"
+      ]
+    },
+    {
+      "action": "accept",
+      "src": ["group:admin"],
+      "dst": [
+        "primecore1:8888",
+        "primecore4:8888,8080"
+      ]
+    },
+    {
+      "action": "accept",
+      "src": ["group:admin"],
+      "dst": [
+        "group:infrastructure:22",
+        "group:edge-nodes:22",
+        "group:storage-nodes:22"
+      ]
+    },
+    {
+      "action": "accept",
+      "src": ["group:infrastructure"],
+      "dst": [
+        "primecore1:6379",
+        "primecore2:6379",
+        "primecore3:6379",
+        "primecore4:6379",
+        "pi5:6379"
+      ]
+    },
+    {
+      "action": "accept",
+      "src": ["group:infrastructure"],
+      "dst": ["group:infrastructure:2376,2377"]
+    }
+  ],
+  "ssh": [
+    {
+      "action": "accept",
+      "src": ["group:admin"],
+      "dst": ["autogroup:self", "group:infrastructure"],
+      "users": ["autogroup:nonroot", "root"]
+    }
+  ],
+  "autoApprovers": {
+    "routes": {
+      "0.0.0.0/0": ["group:admin"]
+    }
+  },
+  "tests": [
+    {
+      "src": "primecore1",
+      "accept": ["primecore2:9100", "primecore3:9100"],
+      "deny": ["primecore2:22"]
+    },
+    {
+      "src": "pi5",
+      "accept": ["primecore1:1883", "primecore4:11434"],
+      "deny": ["primecore2:5432"]
+    }
+  ]
+}

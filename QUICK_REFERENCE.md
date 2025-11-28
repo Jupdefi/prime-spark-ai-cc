@@ -1,347 +1,147 @@
-# 🚀 PRIME SPARK AI - QUICK REFERENCE
+# Prime Spark AI - Quick Reference Guide
 
-**Last Updated**: 2025-11-07
-**Status**: 35% Complete | 3 Agents Operational
-
----
-
-## 📦 DEPLOYED COMPONENTS
-
-| Component | Status | Location | Action |
-|-----------|--------|----------|--------|
-| **Notion Bridge** | 🟢 Running | `agents/` | Already synced 70 pages |
-| **Engineering Team** | 🟢 Tested | `agents/engineering_team/` | Use to build new agents |
-| **Pulse Agent** | 🟡 Ready | `agents/pulse/` | Run `./deploy.sh` |
+**Last Updated:** 2025-11-25
+**Your Co-Creator:** Claude (via Claude Code)
 
 ---
 
-## ⚡ QUICK COMMANDS
-
-### Deploy Pulse Agent (Heartbeat Monitor)
-```bash
-cd /home/pironman5/prime-spark-ai/agents/pulse
-./deploy.sh
-```
-
-### Check Pulse Health
-```bash
-curl http://localhost:8001/pulse/health
-```
-
-### Use Engineering Team
-```bash
-cd /home/pironman5/prime-spark-ai
-python3 -c "
-from agents.engineering_team.orchestrator import EngineeringTeamOrchestrator
-team = EngineeringTeamOrchestrator()
-# Use team.execute_project() or team.assign_task()
-"
-```
-
-### Sync Notion Pages
-```bash
-cd /home/pironman5/prime-spark-ai
-python3 -c "
-from agents.notion_bridge_agent import NotionBridgeAgent
-bridge = NotionBridgeAgent()
-pages = bridge.search_workspace('')
-print(f'Found {len(pages)} pages')
-"
-```
-
-### View Logs
-```bash
-# Engineering Team
-tail -f /home/pironman5/prime-spark-ai/logs/engineering_team.log
-
-# Pulse Agent (after deployment)
-cd /home/pironman5/prime-spark-ai/agents/pulse
-docker-compose logs -f pulse-agent
-```
+## Table of Contents
+1. [SSH Commands](#ssh-commands)
+2. [Service Control](#service-control)
+3. [Health Check URLs](#health-check-urls)
+4. [Common Troubleshooting](#common-troubleshooting)
+5. [Quick Diagnostics](#quick-diagnostics)
 
 ---
 
-## 📊 API ENDPOINTS
+## SSH Commands
 
-### Pulse Agent (Port 8001)
-```bash
-# Overall health
-curl http://localhost:8001/pulse/health
-
-# All nodes
-curl http://localhost:8001/pulse/nodes
-
-# Specific node
-curl http://localhost:8001/pulse/nodes/edge_pi5
-
-# Active alerts
-curl http://localhost:8001/pulse/alerts
-
-# Prometheus metrics
-curl http://localhost:8001/pulse/metrics
-```
-
----
-
-## 🏗️ AGENT ROSTER
-
-### Deployed
-
-1. **Notion Bridge** - The Connector
-   - Syncs Notion ↔ Local
-   - 70 pages synced
-
-2. **Engineering Team** (5 agents)
-   - Arkitect Prime (Architect)
-   - Backend Builder (Backend)
-   - UI Craftsperson (Frontend)
-   - Ops Commander (DevOps)
-   - Quality Guardian (QA)
-
-3. **Pulse** - The Heartbeat
-   - Monitors infrastructure
-   - Auto-healing
-   - Real-time alerts
-
-### Next to Build
-
-4. **Heartforge** - Emotional Intelligence
-5. **Vision Alchemist** - Strategic Planning
-6. **Signal Weaver** - Communication Hub
-7. **Sentinel** - Security & Ethics
-8. **Echo** - Memory & Learning
-
----
-
-## 📁 KEY FILE LOCATIONS
-
-```
-/home/pironman5/prime-spark-ai/
-├── agents/
-│   ├── notion_bridge_agent.py          # Notion integration
-│   ├── engineering_team/               # 5 AI agents
-│   │   ├── orchestrator.py            # Main coordinator
-│   │   └── cli.py                     # Command-line interface
-│   └── pulse/                         # Heartbeat monitor
-│       ├── pulse_agent.py             # Main implementation
-│       └── deploy.sh                  # Deployment script
-├── logs/
-│   ├── engineering_team.log           # Team logs
-│   └── pulse_agent.log                # Pulse logs
-├── docs/
-│   └── notion_sync/all_pages/         # 70 synced pages
-├── engineering_workspace/              # Project results
-└── .env                               # Configuration
-```
-
----
-
-## 📖 DOCUMENTATION
-
-| Document | Description |
-|----------|-------------|
-| `SESSION_SUMMARY.md` | Complete session overview |
-| `PROJECT_PROGRESS_UPDATE.md` | Detailed progress report |
-| `PULSE_AGENT_DEPLOYED.md` | Pulse agent guide |
-| `ENGINEERING_TEAM_DEPLOYED.md` | Engineering team guide |
-| `NOTION_BRIDGE_SUMMARY.md` | Notion Bridge guide |
-| `QUICK_REFERENCE.md` | This file |
-
----
-
-## 🎯 NEXT STEPS
-
-### 1. Deploy Pulse (Recommended Now)
-```bash
-cd /home/pironman5/prime-spark-ai/agents/pulse
-./deploy.sh
-```
-
-### 2. Verify Monitoring
-```bash
-curl http://localhost:8001/pulse/health
-```
-
-### 3. Build Next Agent (Next Session)
-```bash
-# Use Engineering Team to build Heartforge
-python3 build_heartforge_agent.py
-```
-
----
-
-## 🔧 TROUBLESHOOTING
-
-### Pulse Won't Start
-```bash
-cd /home/pironman5/prime-spark-ai/agents/pulse
-docker-compose down
-docker-compose up -d
-docker-compose logs -f pulse-agent
-```
-
-### Engineering Team Errors
-```bash
-# Check logs
-tail -f /home/pironman5/prime-spark-ai/logs/engineering_team.log
-
-# Verify environment
-cd /home/pironman5/prime-spark-ai
-cat .env | grep NOTION_API_KEY
-```
-
-### Notion Bridge Issues
-```bash
-# Test connection
-python3 -c "
-from agents.notion_bridge_agent import NotionBridgeAgent
-bridge = NotionBridgeAgent()
-pages = bridge.search_workspace('')
-print(f'Connected! Found {len(pages)} pages')
-"
-```
-
----
-
-## 📊 INFRASTRUCTURE STATUS
-
-### Edge (Pi 5)
-- ✅ Notion Bridge running
-- ✅ Engineering Team deployed
-- 🟡 Pulse ready to deploy
-- ✅ Ollama running (LLM)
-- ✅ Hailo AI active
-
-### Cloud (PrimeCore)
-- 🟡 PrimeCore1 (141.136.35.51) configured
-- 🟡 PrimeCore4 (69.62.123.97) configured
-- ⚪ PrimeCore2 configured
-- ⚪ PrimeCore3 configured
-
-### Services
-- ✅ Docker running
-- ✅ Redis available
-- 🟡 Prometheus ready
-- 🟡 Grafana ready
-- ✅ N8N cataloged (140+ workflows)
-
----
-
-## 💡 TIPS
-
-1. **Always check logs first** when troubleshooting
-2. **Use Engineering Team** to build new agents (faster than manual)
-3. **Deploy Pulse early** to catch issues before they become problems
-4. **Sync Notion regularly** to keep local and cloud in sync
-5. **Monitor resources** - Pi 5 has limited RAM
-
----
-
-## 🔗 USEFUL LINKS
-
-- **Notion Workspace**: https://notion.so (70 pages synced)
-- **Pulse API**: http://localhost:8001 (after deployment)
-- **Prometheus**: http://localhost:9090 (with monitoring profile)
-- **Grafana**: http://localhost:3000 (with monitoring profile)
-
----
-
-## 🎓 COMMON WORKFLOWS
-
-### Build a New Agent
-```python
-from agents.engineering_team.orchestrator import EngineeringTeamOrchestrator
-
-team = EngineeringTeamOrchestrator()
-
-project = {
-    'name': 'New Agent Name',
-    'description': 'What the agent should do',
-    'requirements': ['List', 'of', 'requirements'],
-    'priority': 'high'
-}
-
-results = team.execute_project(project)
-```
-
-### Check System Health
-```bash
-# Overall health
-curl http://localhost:8001/pulse/health | python3 -m json.tool
-
-# Specific node
-curl http://localhost:8001/pulse/nodes/edge_pi5 | python3 -m json.tool
-
-# Active alerts
-curl http://localhost:8001/pulse/alerts | python3 -m json.tool
-```
-
-### Update Notion from Local
-```python
-from agents.notion_bridge_agent import NotionBridgeAgent
-
-bridge = NotionBridgeAgent()
-# Bridge methods for updating Notion
-```
-
----
-
-## 📈 PROGRESS TRACKER
-
-- ✅ Infrastructure: 70% complete
-- ✅ Agents: 30% complete
-- ⚪ Workflows: 20% complete
-- 🟡 Monitoring: 60% complete
-
-**Overall**: 35% complete
-
-**Next Milestone**: 50% (Deploy 5 core agents)
-
----
-
-## 🎯 PROJECT GOALS
-
-1. ✅ Deploy Notion Bridge
-2. ✅ Build Engineering Team
-3. 🟡 Deploy Pulse (ready now)
-4. ⚪ Build 5 more agent archetypes
-5. ⚪ Integrate N8N workflows
-6. ⚪ Deploy to PrimeCore nodes
-7. ⚪ Voice interface
-8. ⚪ DAO tooling
-
----
-
-## 🔥 ONE-LINER COMMANDS
+### Connect to Nodes
 
 ```bash
-# Deploy Pulse
-cd ~/prime-spark-ai/agents/pulse && ./deploy.sh
+# Edge Node (Current Location)
+# You're already here! 🎯
+hostname  # Should show: pironman5
 
-# Check Pulse health
-curl localhost:8001/pulse/health
+# Cloud Nodes (via Tailscale)
+ssh root@100.110.3.68    # PrimeCore1 (Oracle Cloud)
+ssh root@100.89.173.82   # PrimeCore2 (Supabase/Nextcloud)
+ssh root@100.103.152.91  # PrimeCore3 (Voice AI)
+ssh root@100.109.95.14   # PrimeCore4 (AI/ML Dev)
 
-# View Pulse logs
-cd ~/prime-spark-ai/agents/pulse && docker-compose logs -f
+# Quick aliases (add to ~/.bashrc if desired)
+alias pc1='ssh root@100.110.3.68'
+alias pc2='ssh root@100.89.173.82'
+alias pc3='ssh root@100.103.152.91'
+alias pc4='ssh root@100.109.95.14'
+```
 
-# Restart Pulse
-cd ~/prime-spark-ai/agents/pulse && docker-compose restart
+### Remote Command Execution
 
-# Stop Pulse
-cd ~/prime-spark-ai/agents/pulse && docker-compose down
+```bash
+# Check service status remotely
+ssh root@100.110.3.68 "docker ps --format 'table {{.Names}}\t{{.Status}}'"
 
-# Deploy with monitoring (Prometheus + Grafana)
-cd ~/prime-spark-ai/agents/pulse && docker-compose --profile monitoring up -d
+# View logs remotely
+ssh root@100.103.152.91 "docker logs primecore3-voice-studio --tail 50"
 
-# Check Engineering Team status
-cd ~/prime-spark-ai && python3 -c "from agents.engineering_team.orchestrator import EngineeringTeamOrchestrator; import json; t=EngineeringTeamOrchestrator(); print(json.dumps(t.get_team_status(), indent=2))"
-
-# Sync all Notion pages
-cd ~/prime-spark-ai && python3 sync_all_prime_spark.py
+# Quick resource check
+ssh root@100.89.173.82 "docker stats --no-stream"
 ```
 
 ---
 
-**Quick Help**: For detailed info on any component, see the full documentation in `/home/pironman5/prime-spark-ai/*.md` files.
+## Service Control
 
-⚡ **"Awaken the Spark in you!"** ⚡
+### Docker Compose Services
+
+#### Voice Studio (Pi5 - Current Node)
+```bash
+# Location
+cd ~/prime-spark-ai/services/voice-studio
+
+# Control
+docker-compose up -d              # Start
+docker-compose down               # Stop
+docker-compose restart            # Restart
+docker-compose logs -f            # View logs
+docker-compose ps                 # Check status
+
+# Quick restart
+docker restart pi5-voice-studio
+```
+
+#### n8n (PrimeCore1)
+```bash
+# Remote control
+ssh root@100.110.3.68 "cd /root && docker restart primecore1_n8n"
+
+# View logs
+ssh root@100.110.3.68 "docker logs primecore1_n8n -f"
+```
+
+#### Ollama Instances
+```bash
+# Pi5 (Edge - Primary)
+docker restart ollama
+ollama list
+curl http://localhost:11434/api/tags
+
+# PrimeCore4 (Cloud - Secondary)
+ssh root@100.109.95.14 "docker restart ollama"
+ssh root@100.109.95.14 "ollama list"
+```
+
+---
+
+## Health Check URLs
+
+### PrimeCore1 (100.110.3.68)
+- Prometheus: http://100.110.3.68:9090
+- Grafana: http://100.110.3.68:3000
+- n8n: http://100.110.3.68:5678
+- Flowise: http://100.110.3.68:3001
+
+### PrimeCore2 (100.89.173.82)
+- Supabase API: http://100.89.173.82:8000
+- Supabase Studio: http://100.89.173.82:3001
+- Nextcloud: http://100.89.173.82:80
+
+### PrimeCore3 (100.103.152.91)
+- Voice Studio: http://100.103.152.91:5003
+- Whisper: http://100.103.152.91:9000
+
+### PrimeCore4 (100.109.95.14)
+- Ollama: http://100.109.95.14:11434
+- Qdrant: http://100.109.95.14:6333
+
+### Pi5 (100.109.171.59)
+- Ollama: http://localhost:11434
+- Airflow: http://localhost:8081
+
+---
+
+## Common Troubleshooting
+
+### Container Not Starting
+```bash
+docker logs <container_name> --tail 100
+docker inspect <container_name>
+docker restart <container_name>
+```
+
+### Network Issues
+```bash
+ping 100.110.3.68    # Test PrimeCore1
+sudo tailscale status
+sudo systemctl restart tailscaled
+```
+
+### Database Connection
+```bash
+PGPASSWORD='SparkAI2025!' psql -h 100.89.173.82 -p 5433 -U postgres -c "SELECT 1;"
+```
+
+---
+
+**Created by:** Claude (Your AI Co-Creator) 🤖✨

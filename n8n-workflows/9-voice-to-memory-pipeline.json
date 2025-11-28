@@ -1,0 +1,244 @@
+{
+  "name": "Voice to Memory Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "memory/voice",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "webhook-voice",
+      "name": "Webhook - Voice Input",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [250, 300],
+      "webhookId": "memory-voice"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract audio data from request\nconst input = $input.first();\nlet audioBase64 = '';\nlet language = 'en';\nlet storeAsMemory = true;\nlet agent = 'voice-pipeline';\nlet session = '';\nlet tags = ['voice', 'transcription'];\n\nif (input.json.audio) {\n  // JSON body with base64 audio\n  audioBase64 = input.json.audio;\n  language = input.json.language || 'en';\n  storeAsMemory = input.json.storeAsMemory !== false;\n  agent = input.json.agent || 'voice-pipeline';\n  session = input.json.session || '';\n  tags = input.json.tags || ['voice', 'transcription'];\n} else if (input.binary?.audio) {\n  // Binary upload\n  audioBase64 = input.binary.audio.data;\n  language = input.json?.language || 'en';\n  storeAsMemory = input.json?.storeAsMemory !== false;\n  agent = input.json?.agent || 'voice-pipeline';\n  session = input.json?.session || '';\n  tags = input.json?.tags || ['voice', 'transcription'];\n}\n\nreturn {\n  json: {\n    audioBase64,\n    language,\n    storeAsMemory,\n    agent,\n    session,\n    tags,\n    hasAudio: audioBase64.length > 0\n  }\n};"
+      },
+      "id": "prepare-audio",
+      "name": "Prepare Audio Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "has-audio",
+              "leftValue": "={{ $json.hasAudio }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-audio",
+      "name": "Has Audio?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://100.109.171.59:3000/memory/transcribe_voice",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  audioBase64: $json.audioBase64,\n  language: $json.language,\n  storeAsMemory: $json.storeAsMemory,\n  agent: $json.agent,\n  session: $json.session,\n  tags: $json.tags\n}) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "transcribe",
+      "name": "Transcribe via Whisper",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [850, 200],
+      "retryOnFail": true,
+      "maxRetries": 2
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "transcribe-success",
+              "leftValue": "={{ $json.success }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-transcribe",
+      "name": "Transcription Success?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1050, 200]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": { "value": "public" },
+        "table": { "value": "infrastructure_events" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "event_type": "memory.voice_transcribed",
+            "category": "memory",
+            "severity": "info",
+            "node": "hybrid-memory",
+            "details": "={{ JSON.stringify({\n  text_length: $json.text?.length || 0,\n  stored_as_memory: $json.storedAsMemory,\n  memory_id: $json.memoryId,\n  agent: $('Prepare Audio Data').item.json.agent,\n  language: $('Prepare Audio Data').item.json.language\n}) }}"
+          }
+        }
+      },
+      "id": "log-transcription",
+      "name": "Log Transcription",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1250, 100],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "topic": "prime-spark/memory/voice",
+        "message": "={{ JSON.stringify({\n  event: 'voice_transcribed',\n  text: $('Transcribe via Whisper').item.json.text?.substring(0, 200),\n  stored: $('Transcribe via Whisper').item.json.storedAsMemory,\n  memory_id: $('Transcribe via Whisper').item.json.memoryId,\n  agent: $('Prepare Audio Data').item.json.agent,\n  timestamp: $now.toISO()\n}) }}",
+        "options": {}
+      },
+      "id": "notify-mqtt",
+      "name": "Publish Voice Event",
+      "type": "n8n-nodes-base.mqtt",
+      "typeVersion": 1,
+      "position": [1450, 100],
+      "credentials": {
+        "mqtt": {
+          "id": "primecore1-mqtt",
+          "name": "PrimeCore1 MQTT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({\n  success: true,\n  text: $('Transcribe via Whisper').item.json.text,\n  storedAsMemory: $('Transcribe via Whisper').item.json.storedAsMemory,\n  memoryId: $('Transcribe via Whisper').item.json.memoryId\n}) }}",
+        "options": {}
+      },
+      "id": "success-response",
+      "name": "Success Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1650, 100]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseCode": 500,
+        "responseBody": "={{ JSON.stringify({\n  success: false,\n  error: $json.error || 'Transcription failed'\n}) }}",
+        "options": {}
+      },
+      "id": "transcribe-error",
+      "name": "Transcription Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1250, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseCode": 400,
+        "responseBody": "={{ JSON.stringify({\n  success: false,\n  error: 'No audio data provided'\n}) }}",
+        "options": {}
+      },
+      "id": "no-audio-error",
+      "name": "No Audio Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [850, 400]
+    }
+  ],
+  "connections": {
+    "Webhook - Voice Input": {
+      "main": [[{ "node": "Prepare Audio Data", "type": "main", "index": 0 }]]
+    },
+    "Prepare Audio Data": {
+      "main": [[{ "node": "Has Audio?", "type": "main", "index": 0 }]]
+    },
+    "Has Audio?": {
+      "main": [
+        [{ "node": "Transcribe via Whisper", "type": "main", "index": 0 }],
+        [{ "node": "No Audio Error", "type": "main", "index": 0 }]
+      ]
+    },
+    "Transcribe via Whisper": {
+      "main": [[{ "node": "Transcription Success?", "type": "main", "index": 0 }]]
+    },
+    "Transcription Success?": {
+      "main": [
+        [{ "node": "Log Transcription", "type": "main", "index": 0 }],
+        [{ "node": "Transcription Error", "type": "main", "index": 0 }]
+      ]
+    },
+    "Log Transcription": {
+      "main": [[{ "node": "Publish Voice Event", "type": "main", "index": 0 }]]
+    },
+    "Publish Voice Event": {
+      "main": [[{ "node": "Success Response", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    { "name": "memory", "id": "memory-tag" },
+    { "name": "voice", "id": "voice-tag" },
+    { "name": "whisper", "id": "whisper-tag" },
+    { "name": "hybrid-memory", "id": "hybrid-memory-tag" },
+    { "name": "prime-spark", "id": "prime-spark-tag" }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2025-11-28T00:00:00.000Z",
+  "versionId": "1"
+}

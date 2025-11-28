@@ -1,0 +1,212 @@
+{
+  "name": "Hybrid Memory - Store",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "memory/store",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": false
+        }
+      },
+      "id": "webhook-store",
+      "name": "Webhook - Store Memory",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [250, 300],
+      "webhookId": "memory-store"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://100.109.171.59:3000/memory/store",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  content: $json.content,\n  tags: $json.tags || [],\n  importance: $json.importance || 0.5,\n  agent: $json.agent || 'n8n-workflow',\n  session: $json.session,\n  memoryType: $json.memoryType,\n  metadata: {\n    source: 'n8n',\n    workflow: 'hybrid-memory-store',\n    ...$json.metadata\n  }\n}) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "mcp-store",
+      "name": "Call MCP Store",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [450, 300],
+      "retryOnFail": true,
+      "maxRetries": 2
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "store-success",
+              "leftValue": "={{ $json.success }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-result",
+      "name": "Store Successful?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": { "value": "public" },
+        "table": { "value": "infrastructure_events" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "event_type": "memory.stored",
+            "category": "memory",
+            "severity": "info",
+            "node": "hybrid-memory",
+            "details": "={{ JSON.stringify({\n  memory_id: $json.memory?.id,\n  memory_type: $json.memory?.type,\n  backends: $json.memory?.backends,\n  entities_count: $json.memory?.entities?.length || 0,\n  facts_count: $json.memory?.facts?.length || 0,\n  agent: $('Webhook - Store Memory').item.json.agent\n}) }}"
+          }
+        }
+      },
+      "id": "log-success",
+      "name": "Log Memory Stored",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [850, 200],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "topic": "prime-spark/memory/stored",
+        "message": "={{ JSON.stringify({\n  memory_id: $('Call MCP Store').item.json.memory?.id,\n  memory_type: $('Call MCP Store').item.json.memory?.type,\n  backends: $('Call MCP Store').item.json.memory?.backends,\n  agent: $('Webhook - Store Memory').item.json.agent,\n  timestamp: $now.toISO()\n}) }}",
+        "options": {}
+      },
+      "id": "notify-mqtt",
+      "name": "Notify via MQTT",
+      "type": "n8n-nodes-base.mqtt",
+      "typeVersion": 1,
+      "position": [1050, 200],
+      "credentials": {
+        "mqtt": {
+          "id": "primecore1-mqtt",
+          "name": "PrimeCore1 MQTT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({\n  success: true,\n  memory_id: $('Call MCP Store').item.json.memory?.id,\n  type: $('Call MCP Store').item.json.memory?.type,\n  backends: $('Call MCP Store').item.json.memory?.backends,\n  entities: $('Call MCP Store').item.json.memory?.entities,\n  facts: $('Call MCP Store').item.json.memory?.facts,\n  spiral: $('Call MCP Store').item.json.memory?.spiral\n}) }}",
+        "options": {}
+      },
+      "id": "success-response",
+      "name": "Success Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1250, 200]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": { "value": "public" },
+        "table": { "value": "infrastructure_events" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "event_type": "memory.store_failed",
+            "category": "memory",
+            "severity": "warning",
+            "node": "hybrid-memory",
+            "details": "={{ JSON.stringify({\n  error: $json.error,\n  content_preview: $('Webhook - Store Memory').item.json.content?.substring(0, 100),\n  agent: $('Webhook - Store Memory').item.json.agent\n}) }}"
+          }
+        }
+      },
+      "id": "log-failure",
+      "name": "Log Store Failed",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [850, 400],
+      "credentials": {
+        "postgres": {
+          "id": "supabase-connection",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseCode": 500,
+        "responseBody": "={{ JSON.stringify({\n  success: false,\n  error: $json.error || 'Failed to store memory'\n}) }}",
+        "options": {}
+      },
+      "id": "error-response",
+      "name": "Error Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1050, 400]
+    }
+  ],
+  "connections": {
+    "Webhook - Store Memory": {
+      "main": [[{ "node": "Call MCP Store", "type": "main", "index": 0 }]]
+    },
+    "Call MCP Store": {
+      "main": [[{ "node": "Store Successful?", "type": "main", "index": 0 }]]
+    },
+    "Store Successful?": {
+      "main": [
+        [{ "node": "Log Memory Stored", "type": "main", "index": 0 }],
+        [{ "node": "Log Store Failed", "type": "main", "index": 0 }]
+      ]
+    },
+    "Log Memory Stored": {
+      "main": [[{ "node": "Notify via MQTT", "type": "main", "index": 0 }]]
+    },
+    "Notify via MQTT": {
+      "main": [[{ "node": "Success Response", "type": "main", "index": 0 }]]
+    },
+    "Log Store Failed": {
+      "main": [[{ "node": "Error Response", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    { "name": "memory", "id": "memory-tag" },
+    { "name": "hybrid-memory", "id": "hybrid-memory-tag" },
+    { "name": "prime-spark", "id": "prime-spark-tag" }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2025-11-28T00:00:00.000Z",
+  "versionId": "1"
+}

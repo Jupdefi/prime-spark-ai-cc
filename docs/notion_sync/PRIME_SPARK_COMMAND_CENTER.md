@@ -7,59 +7,59 @@
 ================================================================================
 
 PRIME SPARK AI – COMMAND CENTER SITEMAP
-Untitled
+🏛️ Command Dashboard
  
-Untitled
+⚡ Prime Spark Quick Start
  
-Untitled
+📡 Prime Spark Infrastructure Hub
  
-Untitled
+📖 Master Index
  
-Untitled
+Mission, Vision, Values
  
-Untitled
+🤖 Claude Code Services
  
-Untitled
+Prime Spark AI To Do list
  
 Quick Access
-Untitled
+🏛️ Command Dashboard
  
-Untitled
+⚡ Prime Spark Quick Start
  
-Untitled
+📡 Prime Spark Infrastructure Hub
  
-Untitled
+📖 Master Index
  
-Untitled
+Mission, Vision, Values
  
-Untitled
+🤖 Claude Code Services
  
-Untitled
+Prime Spark AI To Do list
  
-Untitled
+Spark prime-prime agent 
  
-Untitled
+Home lab local  AI systems 
  
-Untitled
+Primecore1-orchestration
  
-Untitled
-Untitled
+Primecore2-memory 
+Primecore3-voice systems
  
-Untitled
+Spiral System Ethics & Access
  
-Untitled
+Spiral Memory MCP
  
-Untitled
+Spark truth triangulation system 
  
-Untitled
+Local Spark voice agent-raspberry pi 5-16gb
  
-Untitled
+Supabase_database
  
-Untitled
+🏷️ Tagging System Guide
  
-Untitled
+📋 Templates Library
  
-Untitled
+📸 Screenshot Documentation Guide
  
-Untitled
+📚 Prime Spark Glossary
  
