@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
 import asyncio
+import psutil
 
 from config.settings import settings
 from memory.memory_manager import memory
@@ -103,11 +104,30 @@ async def shutdown():
 # Health check endpoints
 @app.get("/health")
 async def health_check():
-    """Basic health check"""
+    """Basic health check with system metrics"""
+    memory_info = psutil.virtual_memory()
+    total_mb = memory_info.total / (1024 * 1024)
+    available_mb = memory_info.available / (1024 * 1024)
+    percent_used = memory_info.percent
+
+    cpu_percent = psutil.cpu_percent(interval=0.1)
+    cpu_cores = psutil.cpu_count()
+
     return {
         "status": "healthy",
         "service": "prime-spark-ai",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "metrics": {
+            "memory": {
+                "total_mb": round(total_mb, 2),
+                "available_mb": round(available_mb, 2),
+                "percent_used": percent_used
+            },
+            "cpu": {
+                "percent": cpu_percent,
+                "cores": cpu_cores
+            }
+        }
     }
 
 
