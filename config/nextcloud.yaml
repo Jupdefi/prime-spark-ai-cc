@@ -1,0 +1,78 @@
+# Nextcloud Configuration for Prime Spark
+# Central nervous system for agent communication and knowledge management
+
+nextcloud:
+  # Primary instance (PrimeCore2) - HTTPS via Tailscale
+  base_url: "${NC_URL:https://primecore2.tailf63d71.ts.net}"
+
+  # Agent user credentials
+  agent_user: "${NC_USER:admin}"
+  agent_password: "${NC_PASSWORD}"  # Set via environment variable
+
+  # Talk bot configuration
+  talk_bot:
+    # Bot ID in Nextcloud Talk
+    bot_id: 1
+    bot_name: "Curator"
+
+    # 64-character hex secret for webhook signing
+    secret: "${NC_TALK_BOT_SECRET}"
+
+    # Webhook endpoint (n8n on PrimeCore4)
+    webhook_url: "https://primecore4.tailf63d71.ts.net/webhook/nextcloud-talk"
+
+    # Room tokens
+    rooms:
+      prime_spark: "x2rxnbwx"  # Main Prime Spark room
+      command: "uacct5s3"      # Prime-Command room
+      dev: "net267cd"          # Prime-Dev room
+      research: "qrkyivhv"     # Prime-Research room
+      alerts: "fg2edbb5"       # System alerts
+
+  # Notes organization
+  notes:
+    # Category hierarchy for auto-categorization
+    categories:
+      - Inbox            # Uncategorized landing zone
+      - Ideas/Technical  # Code, architecture, systems
+      - Ideas/Creative   # Design, concepts, brainstorms
+      - Ideas/Personal   # Thoughts, reflections
+      - Tasks/Active     # Current todos
+      - Tasks/PrimeSpark # Agent-specific tasks
+      - Tasks/Completed  # Done items (auto-archive)
+      - Reference/Technical  # Docs, guides, snippets
+      - Reference/Links  # Bookmarks, resources
+      - Projects/Active  # Current project notes
+      - Meetings/Notes   # Meeting summaries
+      - Archive/2025     # Archived content
+
+    # Auto-categorization settings
+    auto_categorize: true
+    default_category: Inbox
+
+  # Curator agent settings
+  curator:
+    enabled: true
+    analysis_interval_sec: 300  # Check every 5 minutes
+
+    # Daily summary
+    daily_summary_enabled: true
+    daily_summary_time: "09:00"  # 24h format
+    daily_summary_room: command
+
+    # Context surfacing
+    max_context_notes: 5
+    relevance_decay_days: 90
+    min_relevance_score: 0.3
+
+# Backup sync (PrimeCore2 -> NAS)
+backup:
+  enabled: true
+  destination_url: "${NAS_NEXTCLOUD_URL:https://nas.tailf63d71.ts.net}"
+  destination_user: "${NAS_NEXTCLOUD_USER:admin}"
+  destination_password: "${NAS_NEXTCLOUD_PASSWORD}"
+  sync_interval_hours: 6
+  folders:
+    - /PrimeSpark/agents
+    - /PrimeSpark/memories
+    - /PrimeSpark/documents

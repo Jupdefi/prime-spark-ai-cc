@@ -1,0 +1,33 @@
+{
+  "name": "Nextcloud Talk → Prime Spark",
+  "nodes": [
+    {
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "position": [250, 300],
+      "webhookId": "nextcloud-talk",
+      "parameters": {
+        "path": "nextcloud-talk",
+        "httpMethod": "POST",
+        "responseMode": "onReceived",
+        "responseData": "allEntries"
+      },
+      "typeVersion": 2
+    },
+    {
+      "name": "Log Input",
+      "type": "n8n-nodes-base.code",
+      "position": [450, 300],
+      "parameters": {
+        "jsCode": "// Log incoming data for debugging\nconst data = $input.first().json;\nconsole.log('Received:', JSON.stringify(data));\n\nreturn [{\n  json: {\n    received: true,\n    data: data,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "typeVersion": 2
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Log Input", "type": "main", "index": 0 }]] }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

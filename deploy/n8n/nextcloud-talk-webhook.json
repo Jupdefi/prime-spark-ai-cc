@@ -1,0 +1,237 @@
+{
+  "name": "Nextcloud Talk → Prime Spark",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "nextcloud-talk",
+        "httpMethod": "POST",
+        "responseMode": "onReceived",
+        "responseData": "allEntries",
+        "options": {}
+      },
+      "id": "webhook-1",
+      "name": "Talk Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1.1,
+      "position": [250, 300],
+      "webhookId": "nextcloud-talk"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Verify HMAC signature from Nextcloud Talk bot\nconst crypto = require('crypto');\n\n// Get the bot secret from environment or workflow data\nconst secret = $env.NC_TALK_BOT_SECRET || 'your_64_char_secret_here';\n\n// Get headers\nconst headers = $input.first().headers;\nconst randomHeader = headers['x-nextcloud-talk-bot-random'] || '';\nconst signature = headers['x-nextcloud-talk-bot-signature'] || '';\n\n// Get raw body\nconst body = JSON.stringify($input.first().body);\n\n// Compute expected signature\nconst expected = crypto\n  .createHmac('sha256', secret)\n  .update(randomHeader + body)\n  .digest('hex');\n\n// Verify\nif (expected.toLowerCase() !== signature.toLowerCase()) {\n  throw new Error('Invalid webhook signature - rejecting request');\n}\n\n// Signature valid, pass through\nreturn $input.all();"
+      },
+      "id": "verify-1",
+      "name": "Verify Signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse Activity Streams 2.0 format from Nextcloud Talk\nconst data = $input.first().json.body;\n\n// Extract actor (user who sent message)\nconst actorId = data.actor?.id || '';\nconst actor = actorId.replace('users/', '');\n\n// Extract room token\nconst roomToken = data.target?.id || '';\n\n// Extract message content (JSON string in object.content)\nlet message = '';\nlet messageId = 0;\n\ntry {\n  const content = JSON.parse(data.object?.content || '{}');\n  message = content.message || '';\n  messageId = parseInt(data.object?.id) || 0;\n} catch (e) {\n  // Content might be plain text\n  message = data.object?.content || '';\n}\n\n// Determine message type\nlet messageType = 'user';\nif (data.actor?.type === 'Application') {\n  messageType = 'bot';\n}\n\nreturn [{\n  json: {\n    actor,\n    roomToken,\n    message,\n    messageId,\n    messageType,\n    timestamp: new Date().toISOString(),\n    raw: data\n  }\n}];"
+      },
+      "id": "parse-1",
+      "name": "Parse Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.messageType }}",
+              "value2": "user"
+            }
+          ]
+        }
+      },
+      "id": "filter-1",
+      "name": "Filter Bot Messages",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [850, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.message.toLowerCase() }}",
+              "value2": "@curator",
+              "operation": "startsWith"
+            },
+            {
+              "value1": "={{ $json.message.toLowerCase() }}",
+              "value2": "@spark",
+              "operation": "startsWith"
+            }
+          ]
+        },
+        "combineOperation": "any"
+      },
+      "id": "route-1",
+      "name": "Check Mention",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1050, 200]
+    },
+    {
+      "parameters": {
+        "url": "http://primecore1:8000/api/agents/curator/message",
+        "method": "POST",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "room_token",
+              "value": "={{ $json.roomToken }}"
+            },
+            {
+              "name": "user",
+              "value": "={{ $json.actor }}"
+            },
+            {
+              "name": "message",
+              "value": "={{ $json.message }}"
+            },
+            {
+              "name": "message_id",
+              "value": "={{ $json.messageId }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "curator-1",
+      "name": "Route to Curator",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1250, 100]
+    },
+    {
+      "parameters": {
+        "url": "http://primecore1:8000/api/supervisor/route",
+        "method": "POST",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "source",
+              "value": "nextcloud-talk"
+            },
+            {
+              "name": "room",
+              "value": "={{ $json.roomToken }}"
+            },
+            {
+              "name": "user",
+              "value": "={{ $json.actor }}"
+            },
+            {
+              "name": "message",
+              "value": "={{ $json.message }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "supervisor-1",
+      "name": "Route to Supervisor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1250, 300]
+    },
+    {
+      "parameters": {},
+      "id": "noop-1",
+      "name": "No Action (Bot Message)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1050, 400]
+    }
+  ],
+  "connections": {
+    "Talk Webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify Signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Signature": {
+      "main": [
+        [
+          {
+            "node": "Parse Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Message": {
+      "main": [
+        [
+          {
+            "node": "Filter Bot Messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Bot Messages": {
+      "main": [
+        [
+          {
+            "node": "Check Mention",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Action (Bot Message)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Mention": {
+      "main": [
+        [
+          {
+            "node": "Route to Curator",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Route to Supervisor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "versionId": "1",
+  "triggerCount": 0
+}

@@ -1,0 +1,62 @@
+{
+  "name": "Nextcloud Talk → Prime Spark",
+  "nodes": [
+    {
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "position": [250, 300],
+      "parameters": {
+        "path": "nextcloud-talk",
+        "httpMethod": "POST",
+        "responseMode": "onReceived",
+        "responseData": "allEntries"
+      },
+      "typeVersion": 2
+    },
+    {
+      "name": "Verify Signature",
+      "type": "n8n-nodes-base.code",
+      "position": [450, 300],
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\n\nconst secret = 'PLACEHOLDER_BOT_SECRET';\nconst randomHeader = $input.first().headers['x-nextcloud-talk-bot-random'];\nconst signature = $input.first().headers['x-nextcloud-talk-bot-signature'];\nconst body = JSON.stringify($input.first().body);\n\nconst expected = crypto\n  .createHmac('sha256', secret)\n  .update(randomHeader + body)\n  .digest('hex');\n\nif (expected.toLowerCase() !== signature.toLowerCase()) {\n  throw new Error('Invalid signature');\n}\n\nreturn $input.all();"
+      },
+      "typeVersion": 2
+    },
+    {
+      "name": "Parse Message",
+      "type": "n8n-nodes-base.code",
+      "position": [650, 300],
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\n\nconst actor = data.actor?.id?.replace('users/', '') || 'unknown';\nconst roomToken = data.target?.id || '';\nconst messageContent = JSON.parse(data.object?.content || '{}');\n\nreturn [{\n  json: {\n    actor,\n    roomToken,\n    message: messageContent.message || '',\n    messageId: data.object?.id\n  }\n}];"
+      },
+      "typeVersion": 2
+    },
+    {
+      "name": "Route to Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [850, 300],
+      "parameters": {
+        "url": "http://primecore1:8000/api/supervisor/route",
+        "method": "POST",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {"name": "source", "value": "nextcloud-talk"},
+            {"name": "room", "value": "={{ $json.roomToken }}"},
+            {"name": "user", "value": "={{ $json.actor }}"},
+            {"name": "message", "value": "={{ $json.message }}"}
+          ]
+        }
+      },
+      "typeVersion": 4.2
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Verify Signature", "type": "main", "index": 0 }]] },
+    "Verify Signature": { "main": [[{ "node": "Parse Message", "type": "main", "index": 0 }]] },
+    "Parse Message": { "main": [[{ "node": "Route to Agent", "type": "main", "index": 0 }]] }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

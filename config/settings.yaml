@@ -1,0 +1,102 @@
+# Prime Spark AI - Main Configuration
+# Environment-specific overrides in config/{edge,cloud}/
+
+app:
+  name: prime-spark-ai
+  version: "0.1.0"
+  environment: ${ENVIRONMENT:-development}
+  debug: ${DEBUG:-false}
+
+# Edge Node Configuration
+edge:
+  node_id: ${EDGE_NODE_ID:-edge-001}
+  sync_interval_sec: 30
+  buffer_size: 1000
+  inference:
+    model_path: /data/models
+    batch_size: 8
+    device: cpu  # or cuda for GPU-enabled devices
+
+# Cloud KVA Configuration
+cloud:
+  api_url: ${CLOUD_API_URL:-http://localhost:8080}
+  sync_batch_size: 500
+
+# Redis Configuration
+redis:
+  host: ${REDIS_HOST:-localhost}
+  port: ${REDIS_PORT:-6379}
+  password: ${REDIS_PASSWORD:-}
+  db: 0
+  # Connection pool
+  pool_size: 10
+  # KVA namespaces
+  namespaces:
+    metrics: "spark:metrics"
+    models: "spark:models"
+    cache: "spark:cache"
+    queue: "spark:queue"
+
+# PostgreSQL Configuration
+postgres:
+  host: ${POSTGRES_HOST:-localhost}
+  port: ${POSTGRES_PORT:-5432}
+  database: ${POSTGRES_DB:-primespark}
+  user: ${POSTGRES_USER:-spark}
+  password: ${POSTGRES_PASSWORD:-}
+  pool_size: 20
+
+# Kafka Configuration
+kafka:
+  bootstrap_servers: ${KAFKA_BOOTSTRAP_SERVERS:-localhost:9092}
+  topics:
+    edge_telemetry: spark.edge.telemetry
+    ai_inference: spark.ai.inference
+    analytics: spark.analytics.events
+    alerts: spark.monitoring.alerts
+  consumer_group: spark-consumer-group
+  auto_offset_reset: earliest
+
+# AI/ML Configuration
+ai:
+  model_registry: ${MODEL_REGISTRY:-/data/models}
+  serving:
+    host: 0.0.0.0
+    port: 8501
+    workers: 2
+  inference:
+    timeout_sec: 30
+    max_batch_size: 32
+
+# Monitoring Configuration
+monitoring:
+  prometheus:
+    enabled: true
+    port: 9090
+  grafana:
+    enabled: true
+    port: 3000
+  alerting:
+    enabled: true
+    webhook_url: ${ALERT_WEBHOOK_URL:-}
+
+# Security Configuration
+security:
+  jwt:
+    secret_key: ${JWT_SECRET_KEY:-CHANGE_ME_IN_PRODUCTION}
+    algorithm: HS256
+    expire_minutes: 30
+  api_keys:
+    enabled: true
+    header_name: X-API-Key
+  cors:
+    allowed_origins:
+      - "http://localhost:3000"
+      - "http://localhost:8080"
+    allowed_methods: ["GET", "POST", "PUT", "DELETE"]
+
+# n8n Workflow Automation (PrimeCore4)
+n8n:
+  url: https://primecore4.tailf63d71.ts.net
+  api_key: ${N8N_API_KEY:-}
+  user: theprimespark@gmail.com
